@@ -121,7 +121,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
 
   const [videoDuration, setVideoDuration] = useState(0)
   const [trimStart, setTrimStart] = useState(0)
-  const [trimEnd, setTrimEnd] = useState(3)
+  const [trimDuration, setTrimDuration] = useState(3)
 
   const dragRef = useRef<DragState | null>(null)
   useEffect(() => {
@@ -169,10 +169,20 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     const ms = { w: v.videoWidth, h: v.videoHeight }
     setMediaSize(ms)
     setVideoDuration(v.duration)
+    const dur = Math.min(3, v.duration)
     setTrimStart(0)
-    setTrimEnd(Math.min(3, v.duration))
+    setTrimDuration(dur)
+    v.currentTime = 0
     if (containerSize) initCropBox(ms, containerSize)
-    if (onTrimChange) onTrimChange(0, Math.min(3, v.duration))
+    if (onTrimChange) onTrimChange(0, dur)
+  }
+
+  function handleTimeUpdate() {
+    const v = videoRef.current
+    if (!v) return
+    if (v.currentTime >= trimStart + trimDuration) {
+      v.currentTime = trimStart
+    }
   }
 
   function getDisplayRect() {
@@ -222,16 +232,19 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
   }
 
   function handleTrimStartChange(v: number) {
-    const newEnd = Math.max(Math.min(trimEnd, v + 3), v + 0.1)
+    const maxDur = Math.min(3, videoDuration - v)
+    const dur = Math.min(trimDuration, maxDur)
     setTrimStart(v)
-    setTrimEnd(newEnd)
-    if (onTrimChange) onTrimChange(v, newEnd - v)
+    setTrimDuration(dur)
+    if (videoRef.current) videoRef.current.currentTime = v
+    if (onTrimChange) onTrimChange(v, dur)
   }
 
-  function handleTrimEndChange(v: number) {
-    const clamped = Math.max(trimStart + 0.1, Math.min(trimStart + 3, v))
-    setTrimEnd(clamped)
-    if (onTrimChange) onTrimChange(trimStart, clamped - trimStart)
+  function handleTrimDurationChange(v: number) {
+    const maxDur = Math.min(3, videoDuration - trimStart)
+    const dur = Math.max(0.1, Math.min(v, maxDur))
+    setTrimDuration(dur)
+    if (onTrimChange) onTrimChange(trimStart, dur)
   }
 
   return (
@@ -251,9 +264,9 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
             src={url}
             className="absolute inset-0 w-full h-full object-contain pointer-events-none"
             onLoadedMetadata={handleVideoLoad}
+            onTimeUpdate={handleTimeUpdate}
             autoPlay
             muted
-            loop
             playsInline
           />
         ) : (
@@ -300,11 +313,11 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
       {isVideo && videoDuration > 0 && (
         <div className="space-y-2 text-sm">
           <div className="flex items-center gap-2">
-            <span className="w-16 text-muted-foreground">Start</span>
+            <span className="w-14 text-muted-foreground">Start</span>
             <input
               type="range"
               min={0}
-              max={Math.max(0, videoDuration - 0.1)}
+              max={parseFloat((Math.max(0, videoDuration - 0.1)).toFixed(1))}
               step={0.1}
               value={trimStart}
               onChange={e => handleTrimStartChange(parseFloat(e.target.value))}
@@ -313,21 +326,18 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
             <span className="w-12 text-right tabular-nums">{trimStart.toFixed(1)}s</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="w-16 text-muted-foreground">End</span>
+            <span className="w-14 text-muted-foreground">Length</span>
             <input
               type="range"
-              min={trimStart + 0.1}
-              max={Math.min(trimStart + 3, videoDuration)}
+              min={0.1}
+              max={parseFloat((Math.min(3, videoDuration - trimStart)).toFixed(1))}
               step={0.1}
-              value={trimEnd}
-              onChange={e => handleTrimEndChange(parseFloat(e.target.value))}
+              value={trimDuration}
+              onChange={e => handleTrimDurationChange(parseFloat(e.target.value))}
               className="flex-1 accent-primary"
             />
-            <span className="w-12 text-right tabular-nums">{trimEnd.toFixed(1)}s</span>
+            <span className="w-12 text-right tabular-nums">{trimDuration.toFixed(1)}s</span>
           </div>
-          <p className="text-muted-foreground text-xs">
-            Duration: {(trimEnd - trimStart).toFixed(1)}s / 3.0s max
-          </p>
         </div>
       )}
     </div>
