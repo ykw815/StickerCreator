@@ -185,6 +185,13 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     }
   }
 
+  function handleEnded() {
+    const v = videoRef.current
+    if (!v) return
+    v.currentTime = trimStart
+    void v.play()
+  }
+
   function getDisplayRect() {
     if (!mediaSize || !containerSize) return null
     return getContainRect(containerSize.w, containerSize.h, mediaSize.w, mediaSize.h)
@@ -236,7 +243,10 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     const dur = Math.min(trimDuration, maxDur)
     setTrimStart(v)
     setTrimDuration(dur)
-    if (videoRef.current) videoRef.current.currentTime = v
+    if (videoRef.current) {
+      videoRef.current.currentTime = v
+      void videoRef.current.play()
+    }
     if (onTrimChange) onTrimChange(v, dur)
   }
 
@@ -265,6 +275,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
             className="absolute inset-0 w-full h-full object-contain pointer-events-none"
             onLoadedMetadata={handleVideoLoad}
             onTimeUpdate={handleTimeUpdate}
+            onEnded={handleEnded}
             autoPlay
             muted
             playsInline
