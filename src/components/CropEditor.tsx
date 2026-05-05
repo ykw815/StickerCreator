@@ -245,7 +245,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
       >
-        {isVideo ? (
+        {url && (isVideo ? (
           <video
             ref={videoRef}
             src={url}
@@ -265,7 +265,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
             draggable={false}
             alt="source"
           />
-        )}
+        ))}
 
         {cropBox && (
           <>
