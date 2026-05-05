@@ -4,6 +4,7 @@ export interface Pack {
   shortName: string
   title: string
   type: StickerType
+  placeholderFileUniqueId?: string
 }
 
 export interface TelegramUser {

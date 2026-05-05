@@ -6,7 +6,8 @@ import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo } from '@/lib/ffmpeg'
-import { getMe, createNewStickerSet, addStickerToSet } from '@/lib/telegram'
+import { addStickerToSet } from '@/lib/telegram'
+import { createPackWithPlaceholder } from '@/lib/placeholder'
 import type { CropParams, StickerType } from '@/types'
 import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 
@@ -132,12 +133,6 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     setError('')
     setStep('publishing')
     try {
-      let botUsername = getBotUsername()
-      if (!botUsername) {
-        const me = await getMe(token)
-        botUsername = me.username ?? me.first_name
-        setBotUsername(botUsername)
-      }
       const format = stickerType === 'video' ? 'video' : 'static'
 
       if (packTarget === 'new') {
@@ -151,11 +146,20 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
           setStep('review')
           return
         }
-        const fullName = `${newPackShortName}_by_${botUsername}`
-        await createNewStickerSet(token, userId, fullName, newPackTitle.trim(), processedBlob, emoji, format)
-        addPack({ shortName: newPackShortName, title: newPackTitle.trim(), type: stickerType })
+        const { fullName, placeholderFileUniqueId } = await createPackWithPlaceholder(
+          token, userId, newPackShortName, newPackTitle.trim(), stickerType,
+        )
+        await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
+        addPack({ shortName: newPackShortName, title: newPackTitle.trim(), type: stickerType, placeholderFileUniqueId })
         onPublishSuccess(newPackShortName)
       } else {
+        let botUsername = getBotUsername()
+        if (!botUsername) {
+          const { getMe } = await import('@/lib/telegram') // lazy — only needed for existing-pack path
+          const me = await getMe(token)
+          botUsername = me.username ?? me.first_name
+          setBotUsername(botUsername)
+        }
         const pack = getPacks().find(p => p.shortName === selectedPack)
         if (!pack) { setError('Pack not found'); setStep('review'); return }
         const fullName = `${pack.shortName}_by_${botUsername}`

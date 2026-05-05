@@ -6,9 +6,10 @@ import { Badge } from '@/components/ui/badge'
 import { CredentialsGuard } from './CredentialsGuard'
 import { getPacks, addPack, removePack, updatePackTitle, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
 import {
-  getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
-  setStickerSetTitle, setStickerEmojiList, getFileURL, getMe
+  getMe, getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
+  setStickerSetTitle, setStickerEmojiList, getFileURL
 } from '@/lib/telegram'
+import { createPackWithPlaceholder } from '@/lib/placeholder'
 import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
 import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen } from 'lucide-react'
 
@@ -55,12 +56,14 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   const dragOver = useRef<number | null>(null)
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
 
-  const botUsername = getBotUsername()
-  const fullName = botUsername ? `${pack.shortName}_by_${botUsername}` : pack.shortName
+  // Placeholder sticker is always position 0; never shown in the UI
+  const visibleStickers = stickers.filter(s => s.file_unique_id !== pack.placeholderFileUniqueId)
+  const placeholderOffset = pack.placeholderFileUniqueId ? 1 : 0
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
+    setNotYetCreated(false)
     try {
       let uname = getBotUsername()
       if (!uname) {
@@ -86,6 +89,11 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   }, [token, pack.shortName])
 
   useEffect(() => { void load() }, [load])
+
+  const fullName = (() => {
+    const uname = getBotUsername()
+    return uname ? `${pack.shortName}_by_${uname}` : pack.shortName
+  })()
 
   async function handleRenameTitle() {
     if (!titleDraft.trim() || titleDraft === stickerSet?.title) { setEditingTitle(false); return }
@@ -128,18 +136,20 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
     }
   }
 
-  async function handleDrop(toIndex: number) {
-    if (dragItem.current === null || dragItem.current === toIndex) return
-    const fromIndex = dragItem.current
-    const moved = stickers[fromIndex]!
-    const newOrder = [...stickers]
-    newOrder.splice(fromIndex, 1)
-    newOrder.splice(toIndex, 0, moved)
-    setStickers(newOrder)
+  async function handleDrop(toVisibleIndex: number) {
+    if (dragItem.current === null || dragItem.current === toVisibleIndex) return
+    const fromVisibleIndex = dragItem.current
+    const moved = visibleStickers[fromVisibleIndex]!
+    const newVisible = [...visibleStickers]
+    newVisible.splice(fromVisibleIndex, 1)
+    newVisible.splice(toVisibleIndex, 0, moved)
+    // Reconstruct full array: keep placeholder at front if present
+    const placeholder = stickers.find(s => s.file_unique_id === pack.placeholderFileUniqueId)
+    setStickers(placeholder ? [placeholder, ...newVisible] : newVisible)
     setActionError('')
     setBusyFileId(moved.file_id)
     try {
-      await setStickerPositionInSet(token, moved.file_id, toIndex)
+      await setStickerPositionInSet(token, moved.file_id, toVisibleIndex + placeholderOffset)
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Failed to reorder')
       setStickers(stickers) // revert
@@ -215,11 +225,11 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
       )}
 
       {/* Sticker grid */}
-      {stickers.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-4 text-center">No stickers in this pack.</p>
+      {visibleStickers.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-4 text-center">No stickers yet. Add one from Create Sticker.</p>
       ) : (
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {stickers.map((s, i) => (
+          {visibleStickers.map((s, i) => (
             <div
               key={s.file_unique_id}
               draggable
@@ -277,19 +287,34 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
 }
 
 /* ── Create pack form ── */
-function CreatePackForm({ onCreated, onCancel }: { onCreated: (pack: Pack) => void; onCancel: () => void }) {
+function CreatePackForm({ onCreated, onCancel, token, userId }: {
+  onCreated: (pack: Pack) => void
+  onCancel: () => void
+  token: string
+  userId: string
+}) {
   const [title, setTitle] = useState('')
   const [shortName, setShortName] = useState('')
   const [type, setType] = useState<StickerType>('static')
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
   const botUsername = getBotUsername()
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!title.trim() || !shortName.trim()) { setError('Title and short name are required'); return }
     if (!/^[a-zA-Z0-9_]+$/.test(shortName)) { setError('Short name may only contain letters, digits and underscores'); return }
-    const pack: Pack = { shortName, title: title.trim(), type }
-    addPack(pack)
-    onCreated(pack)
+    setError('')
+    setLoading(true)
+    try {
+      const { placeholderFileUniqueId } = await createPackWithPlaceholder(token, userId, shortName, title.trim(), type)
+      const pack: Pack = { shortName, title: title.trim(), type, placeholderFileUniqueId }
+      addPack(pack)
+      onCreated(pack)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to create pack')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -322,8 +347,10 @@ function CreatePackForm({ onCreated, onCancel }: { onCreated: (pack: Pack) => vo
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex gap-2">
-        <Button onClick={handleSubmit}>Create</Button>
-        <Button variant="outline" onClick={onCancel}>Cancel</Button>
+        <Button onClick={handleSubmit} disabled={loading}>
+          {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create
+        </Button>
+        <Button variant="outline" onClick={onCancel} disabled={loading}>Cancel</Button>
       </div>
     </div>
   )
@@ -436,6 +463,8 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
 
       {showCreate && (
         <CreatePackForm
+          token={token}
+          userId={userId}
           onCreated={() => { refreshPacks(); setShowCreate(false) }}
           onCancel={() => setShowCreate(false)}
         />

@@ -1,0 +1,33 @@
+import { createNewStickerSet, getStickerSet } from './telegram'
+import { getMe } from './telegram'
+import { getBotUsername, setBotUsername } from './storage'
+import type { StickerType } from '@/types'
+
+export async function getPlaceholderBlob(type: StickerType): Promise<Blob> {
+  const url = type === 'video' ? '/placeholder.webm' : '/placeholder.png'
+  const res = await fetch(url)
+  if (!res.ok) throw new Error('Failed to load placeholder asset')
+  return res.blob()
+}
+
+export async function createPackWithPlaceholder(
+  token: string,
+  userId: string,
+  shortName: string,
+  title: string,
+  type: StickerType,
+): Promise<{ fullName: string; placeholderFileUniqueId: string }> {
+  let botUsername = getBotUsername()
+  if (!botUsername) {
+    const me = await getMe(token)
+    botUsername = me.username ?? me.first_name
+    setBotUsername(botUsername)
+  }
+  const fullName = `${shortName}_by_${botUsername}`
+  const format = type === 'video' ? 'video' : 'static'
+  const placeholder = await getPlaceholderBlob(type)
+  await createNewStickerSet(token, userId, fullName, title, placeholder, '⭐', format)
+  const set = await getStickerSet(token, fullName)
+  const placeholderFileUniqueId = set.stickers[0]!.file_unique_id
+  return { fullName, placeholderFileUniqueId }
+}
