@@ -1,0 +1,90 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { getBotToken, setBotToken, getUserId, setUserId, getBotUsername, setBotUsername } from '@/lib/storage'
+import { getMe } from '@/lib/telegram'
+import { CheckCircle, AlertCircle, Loader2 } from 'lucide-react'
+
+export function SettingsTab() {
+  const [token, setToken] = useState(getBotToken)
+  const [userId, setUserIdState] = useState(getUserId)
+  const [verifyState, setVerifyState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle')
+  const [verifyMsg, setVerifyMsg] = useState('')
+
+  function handleTokenChange(v: string) {
+    setToken(v)
+    setBotToken(v)
+    setVerifyState('idle')
+  }
+
+  function handleUserIdChange(v: string) {
+    setUserIdState(v)
+    setUserId(v)
+  }
+
+  async function handleVerify() {
+    if (!token) return
+    setVerifyState('loading')
+    try {
+      const me = await getMe(token)
+      const username = me.username ?? me.first_name
+      setBotUsername(username)
+      setVerifyMsg(`@${username}`)
+      setVerifyState('ok')
+    } catch (e) {
+      setVerifyMsg(e instanceof Error ? e.message : 'Verification failed')
+      setVerifyState('error')
+    }
+  }
+
+  const savedUsername = getBotUsername()
+
+  return (
+    <div className="space-y-6 max-w-sm">
+      <div className="space-y-2">
+        <Label htmlFor="bot-token">Bot Token</Label>
+        <Input
+          id="bot-token"
+          type="password"
+          placeholder="123456:ABC-DEF..."
+          value={token}
+          onChange={e => handleTokenChange(e.target.value)}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="user-id">Telegram User ID</Label>
+        <Input
+          id="user-id"
+          placeholder="123456789"
+          value={userId}
+          onChange={e => handleUserIdChange(e.target.value)}
+        />
+      </div>
+
+      <div className="flex items-center gap-3">
+        <Button onClick={handleVerify} disabled={!token || verifyState === 'loading'} variant="outline">
+          {verifyState === 'loading' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          Verify Bot
+        </Button>
+
+        {verifyState === 'ok' && (
+          <span className="flex items-center gap-1.5 text-sm text-green-600">
+            <CheckCircle className="h-4 w-4" />
+            {verifyMsg}
+          </span>
+        )}
+        {verifyState === 'error' && (
+          <span className="flex items-center gap-1.5 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4" />
+            {verifyMsg}
+          </span>
+        )}
+        {verifyState === 'idle' && savedUsername && (
+          <span className="text-sm text-muted-foreground">Last verified: @{savedUsername}</span>
+        )}
+      </div>
+    </div>
+  )
+}

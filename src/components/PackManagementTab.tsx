@@ -1,0 +1,462 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
+import { CredentialsGuard } from './CredentialsGuard'
+import { getPacks, addPack, removePack, updatePackTitle, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
+import {
+  getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
+  setStickerSetTitle, setStickerEmojiList, getFileURL, getMe
+} from '@/lib/telegram'
+import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
+import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen } from 'lucide-react'
+
+interface Props {
+  highlightPack: string | null
+  onHighlightConsumed: () => void
+  onGoToSettings: () => void
+}
+
+/* ── Sticker thumbnail ── */
+function StickerThumb({ sticker, token }: { sticker: TelegramSticker; token: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    getFileURL(token, sticker.file_id).then(u => { if (!cancelled) setUrl(u) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [token, sticker.file_id])
+
+  if (!url) return <div className="h-16 w-16 rounded bg-muted animate-pulse" />
+  if (sticker.is_video) {
+    return <video src={url} className="h-16 w-16 rounded object-contain bg-black" autoPlay muted loop playsInline />
+  }
+  return <img src={url} className="h-16 w-16 rounded object-contain bg-muted" alt={sticker.emoji ?? ''} />
+}
+
+/* ── Pack editor ── */
+function PackEditor({ pack, token, onBack, onPackDeleted }: {
+  pack: Pack
+  token: string
+  onBack: () => void
+  onPackDeleted: (shortName: string) => void
+}) {
+  const [stickerSet, setStickerSet] = useState<TelegramStickerSet | null>(null)
+  const [stickers, setStickers] = useState<TelegramSticker[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState(pack.title)
+  const [editingEmoji, setEditingEmoji] = useState<string | null>(null) // file_unique_id
+  const [emojiDraft, setEmojiDraft] = useState('')
+  const [actionError, setActionError] = useState('')
+  const dragItem = useRef<number | null>(null)
+  const dragOver = useRef<number | null>(null)
+  const [busyFileId, setBusyFileId] = useState<string | null>(null)
+
+  const botUsername = getBotUsername()
+  const fullName = botUsername ? `${pack.shortName}_by_${botUsername}` : pack.shortName
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      let uname = getBotUsername()
+      if (!uname) {
+        const me = await getMe(token)
+        uname = me.username ?? me.first_name
+        setBotUsername(uname)
+      }
+      const name = `${pack.shortName}_by_${uname}`
+      const set = await getStickerSet(token, name)
+      setStickerSet(set)
+      setStickers(set.stickers)
+      setTitleDraft(set.title)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load pack')
+    } finally {
+      setLoading(false)
+    }
+  }, [token, pack.shortName])
+
+  useEffect(() => { void load() }, [load])
+
+  async function handleRenameTitle() {
+    if (!titleDraft.trim() || titleDraft === stickerSet?.title) { setEditingTitle(false); return }
+    setActionError('')
+    try {
+      await setStickerSetTitle(token, fullName, titleDraft.trim())
+      updatePackTitle(pack.shortName, titleDraft.trim())
+      setStickerSet(s => s ? { ...s, title: titleDraft.trim() } : s)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Failed to rename')
+    }
+    setEditingTitle(false)
+  }
+
+  async function handleDeleteSticker(fileId: string) {
+    setActionError('')
+    setBusyFileId(fileId)
+    try {
+      await deleteStickerFromSet(token, fileId)
+      setStickers(s => s.filter(x => x.file_id !== fileId))
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Failed to delete')
+    } finally {
+      setBusyFileId(null)
+    }
+  }
+
+  async function handleEmojiSave(fileId: string) {
+    if (!emojiDraft) return
+    setActionError('')
+    setBusyFileId(fileId)
+    try {
+      await setStickerEmojiList(token, fileId, [emojiDraft])
+      setStickers(s => s.map(x => x.file_id === fileId ? { ...x, emoji: emojiDraft } : x))
+      setEditingEmoji(null)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Failed to update emoji')
+    } finally {
+      setBusyFileId(null)
+    }
+  }
+
+  async function handleDrop(toIndex: number) {
+    if (dragItem.current === null || dragItem.current === toIndex) return
+    const fromIndex = dragItem.current
+    const moved = stickers[fromIndex]!
+    const newOrder = [...stickers]
+    newOrder.splice(fromIndex, 1)
+    newOrder.splice(toIndex, 0, moved)
+    setStickers(newOrder)
+    setActionError('')
+    setBusyFileId(moved.file_id)
+    try {
+      await setStickerPositionInSet(token, moved.file_id, toIndex)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Failed to reorder')
+      setStickers(stickers) // revert
+    } finally {
+      setBusyFileId(null)
+    }
+    dragItem.current = null
+    dragOver.current = null
+  }
+
+  function handleRemovePack() {
+    removePack(pack.shortName)
+    onPackDeleted(pack.shortName)
+  }
+
+  if (loading) return (
+    <div className="flex flex-col items-center gap-3 py-10">
+      <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      <p className="text-sm text-muted-foreground">Loading pack…</p>
+    </div>
+  )
+
+  if (error) return (
+    <div className="space-y-3">
+      <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
+      <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" />{error}</p>
+      <Button variant="outline" size="sm" onClick={handleRemovePack}>Remove from list</Button>
+    </div>
+  )
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
+        <Badge variant={pack.type === 'video' ? 'default' : 'secondary'}>{pack.type === 'video' ? 'Video' : 'Static'}</Badge>
+      </div>
+
+      {/* Title */}
+      <div className="flex items-center gap-2">
+        {editingTitle ? (
+          <>
+            <Input value={titleDraft} onChange={e => setTitleDraft(e.target.value)} className="h-8 text-base font-semibold" />
+            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={handleRenameTitle}><Check className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => { setEditingTitle(false); setTitleDraft(stickerSet?.title ?? pack.title) }}><X className="h-4 w-4" /></Button>
+          </>
+        ) : (
+          <>
+            <h2 className="text-base font-semibold">{stickerSet?.title ?? pack.title}</h2>
+            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingTitle(true)}><Pencil className="h-3.5 w-3.5" /></Button>
+          </>
+        )}
+      </div>
+
+      {actionError && (
+        <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" />{actionError}</p>
+      )}
+
+      {/* Sticker grid */}
+      {stickers.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-4 text-center">No stickers in this pack.</p>
+      ) : (
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {stickers.map((s, i) => (
+            <div
+              key={s.file_unique_id}
+              draggable
+              onDragStart={() => { dragItem.current = i }}
+              onDragEnter={() => { dragOver.current = i }}
+              onDragEnd={() => handleDrop(dragOver.current ?? i)}
+              onDragOver={e => e.preventDefault()}
+              className="relative group flex flex-col items-center gap-1 rounded-lg border p-2 bg-card cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
+            >
+              <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100" />
+              <StickerThumb sticker={s} token={token} />
+
+              {/* Emoji row */}
+              {editingEmoji === s.file_unique_id ? (
+                <div className="flex items-center gap-1 w-full">
+                  <Input
+                    value={emojiDraft}
+                    onChange={e => setEmojiDraft(e.target.value)}
+                    className="h-6 text-center text-sm px-1 w-full"
+                    maxLength={2}
+                    autoFocus
+                  />
+                  <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => handleEmojiSave(s.file_id)}>
+                    <Check className="h-3 w-3" />
+                  </Button>
+                </div>
+              ) : (
+                <button
+                  className="text-sm hover:scale-110 transition-transform"
+                  title="Edit emoji"
+                  onClick={() => { setEditingEmoji(s.file_unique_id); setEmojiDraft(s.emoji ?? '🌟') }}
+                >
+                  {s.emoji ?? '🌟'}
+                </button>
+              )}
+
+              {/* Delete */}
+              {busyFileId === s.file_id ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+              ) : (
+                <button
+                  className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-destructive"
+                  onClick={() => handleDeleteSticker(s.file_id)}
+                  title="Delete sticker"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ── Create pack form ── */
+function CreatePackForm({ onCreated, onCancel }: { onCreated: (pack: Pack) => void; onCancel: () => void }) {
+  const [title, setTitle] = useState('')
+  const [shortName, setShortName] = useState('')
+  const [type, setType] = useState<StickerType>('static')
+  const [error, setError] = useState('')
+  const botUsername = getBotUsername()
+
+  function handleSubmit() {
+    if (!title.trim() || !shortName.trim()) { setError('Title and short name are required'); return }
+    if (!/^[a-zA-Z0-9_]+$/.test(shortName)) { setError('Short name may only contain letters, digits and underscores'); return }
+    const pack: Pack = { shortName, title: title.trim(), type }
+    addPack(pack)
+    onCreated(pack)
+  }
+
+  return (
+    <div className="space-y-4 rounded-lg border p-4">
+      <h3 className="font-medium">New Pack</h3>
+      <div className="space-y-2">
+        <Label>Title</Label>
+        <Input placeholder="My Sticker Pack" value={title} onChange={e => setTitle(e.target.value)} />
+      </div>
+      <div className="space-y-1">
+        <Label>Short name</Label>
+        <Input
+          placeholder="my_pack"
+          value={shortName}
+          onChange={e => setShortName(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
+        />
+        {shortName && botUsername && (
+          <p className="text-xs text-muted-foreground">Full name: {shortName}_by_{botUsername}</p>
+        )}
+      </div>
+      <div className="space-y-2">
+        <Label>Type</Label>
+        <div className="flex gap-2">
+          {(['static', 'video'] as const).map(t => (
+            <Button key={t} size="sm" variant={type === t ? 'default' : 'outline'} onClick={() => setType(t)}>
+              {t === 'static' ? 'Static' : 'Video'}
+            </Button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex gap-2">
+        <Button onClick={handleSubmit}>Create</Button>
+        <Button variant="outline" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
+
+/* ── Import pack form ── */
+function ImportPackForm({ onImported, onCancel, token }: { onImported: (pack: Pack) => void; onCancel: () => void; token: string }) {
+  const [shortName, setShortName] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  async function handleImport() {
+    if (!shortName.trim()) return
+    setLoading(true)
+    setError('')
+    try {
+      let uname = getBotUsername()
+      if (!uname) {
+        const me = await getMe(token)
+        uname = me.username ?? me.first_name
+        setBotUsername(uname)
+      }
+      const fullName = shortName.includes('_by_') ? shortName : `${shortName}_by_${uname}`
+      const set = await getStickerSet(token, fullName)
+      const type: StickerType = set.is_video ? 'video' : 'static'
+      const bare = fullName.replace(`_by_${uname}`, '')
+      const pack: Pack = { shortName: bare, title: set.title, type }
+      addPack(pack)
+      onImported(pack)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Import failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border p-4">
+      <h3 className="font-medium">Import Existing Pack</h3>
+      <Input placeholder="pack_short_name" value={shortName} onChange={e => setShortName(e.target.value)} />
+      {error && <p className="text-sm text-destructive">{error}</p>}
+      <div className="flex gap-2">
+        <Button onClick={handleImport} disabled={loading}>
+          {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Import
+        </Button>
+        <Button variant="outline" onClick={onCancel}>Cancel</Button>
+      </div>
+    </div>
+  )
+}
+
+/* ── Main component ── */
+export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSettings }: Props) {
+  const token = getBotToken()
+  const userId = getUserId()
+  const hasCredentials = Boolean(token && userId)
+
+  const [packs, setPacks] = useState<Pack[]>(getPacks)
+  const [selectedPack, setSelectedPack] = useState<Pack | null>(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const highlightRef = useRef<HTMLDivElement | null>(null)
+
+  // Scroll to and briefly animate highlighted pack
+  useEffect(() => {
+    if (!highlightPack) return
+    const el = document.getElementById(`pack-${highlightPack}`)
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el.classList.add('ring-2', 'ring-primary', 'ring-offset-2')
+      const t = setTimeout(() => {
+        el.classList.remove('ring-2', 'ring-primary', 'ring-offset-2')
+        onHighlightConsumed()
+      }, 2000)
+      return () => clearTimeout(t)
+    } else {
+      onHighlightConsumed()
+    }
+  }, [highlightPack, onHighlightConsumed])
+
+  if (!hasCredentials) return <CredentialsGuard onGoToSettings={onGoToSettings} />
+
+  if (selectedPack) {
+    return (
+      <PackEditor
+        pack={selectedPack}
+        token={token}
+        onBack={() => setSelectedPack(null)}
+        onPackDeleted={shortName => {
+          setPacks(p => p.filter(x => x.shortName !== shortName))
+          setSelectedPack(null)
+        }}
+      />
+    )
+  }
+
+  function refreshPacks() { setPacks(getPacks()) }
+
+  return (
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" onClick={() => { setShowCreate(true); setShowImport(false) }}>
+          <Plus className="h-4 w-4 mr-1" />New Pack
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => { setShowImport(true); setShowCreate(false) }}>
+          <Download className="h-4 w-4 mr-1" />Import
+        </Button>
+      </div>
+
+      {showCreate && (
+        <CreatePackForm
+          onCreated={pack => { refreshPacks(); setShowCreate(false); setSelectedPack(pack) }}
+          onCancel={() => setShowCreate(false)}
+        />
+      )}
+      {showImport && (
+        <ImportPackForm
+          token={token}
+          onImported={pack => { refreshPacks(); setShowImport(false); setSelectedPack(pack) }}
+          onCancel={() => setShowImport(false)}
+        />
+      )}
+
+      {/* Pack list or empty state */}
+      {packs.length === 0 && !showCreate && !showImport ? (
+        <div className="flex flex-col items-center gap-4 rounded-lg border-2 border-dashed py-14 text-center">
+          <PackageOpen className="h-10 w-10 text-muted-foreground" />
+          <div>
+            <p className="font-medium">No packs yet</p>
+            <p className="text-sm text-muted-foreground">Create a new pack or import an existing one.</p>
+          </div>
+          <Button onClick={() => setShowCreate(true)}><Plus className="mr-2 h-4 w-4" />Create Pack</Button>
+        </div>
+      ) : (
+        <div className="grid gap-2" ref={highlightRef}>
+          {packs.map(pack => (
+            <div
+              key={pack.shortName}
+              id={`pack-${pack.shortName}`}
+              className="flex items-center justify-between rounded-lg border p-3 cursor-pointer hover:border-primary hover:bg-accent transition-colors"
+              onClick={() => setSelectedPack(pack)}
+            >
+              <div className="flex items-center gap-3">
+                <div>
+                  <p className="font-medium text-sm">{pack.title}</p>
+                  <p className="text-xs text-muted-foreground">{pack.shortName}</p>
+                </div>
+              </div>
+              <Badge variant={pack.type === 'video' ? 'default' : 'secondary'} className="shrink-0">
+                {pack.type === 'video' ? 'Video' : 'Static'}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

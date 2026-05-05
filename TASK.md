@@ -1,0 +1,56 @@
+# TASK.md
+
+Implementation progress for StickerStudio. Update checkboxes as each task is completed.
+
+## Phase 1 — Project Scaffold
+- [x] Init Vite + React + TypeScript project
+- [x] Configure Tailwind CSS
+- [x] Install & configure shadcn/ui (Tabs, Button, Input, Dialog components)
+- [x] Install dependencies: `lucide-react`, `@ffmpeg/ffmpeg`, `@ffmpeg/util`
+- [x] Configure `vite.config.ts` with COEP/COOP headers for dev server
+- [x] Set up 3-tab shell layout (Create Sticker / Pack Management / Settings)
+
+## Phase 2 — Storage & API Layer
+- [x] localStorage service: `botToken`, `userId`, `createdPacks`
+- [x] Telegram API client: `getMe`, `createNewStickerSet`, `addStickerToSet`, `deleteStickerFromSet`, `setStickerPositionInSet`, `setStickerSetTitle`
+- [x] Credentials guard component (shown on Tab 1 & 2 when token/userId missing)
+
+## Phase 3 — Settings Tab
+- [x] Bot Token & User ID input fields with persistence
+- [x] Verify Bot button → call `getMe` → display bot username inline
+
+## Phase 4 — Create Sticker Tab: Input & Editing
+- [x] File upload source (image & video)
+- [x] Screen capture source (`getDisplayMedia`) with 60 s auto-stop
+- [x] 1:1 crop mask overlay UI
+- [x] Trim slider (video only, max 3.0 s)
+
+## Phase 5 — Create Sticker Tab: Transcoding
+- [x] ffmpeg.wasm initialisation
+- [x] Static transcoding pipeline: crop → PNG 512×512
+- [x] Video transcoding pipeline: crop + trim → WebM VP9 512×512 30fps no audio
+- [x] Post-transcode 256 KB size check with inline warning
+
+## Phase 6 — Create Sticker Tab: Publish Flow
+- [x] Preview screen (show processed WebM/PNG)
+- [x] Emoji input defaulting to 🌟
+- [x] Pack selector: list existing packs filtered by sticker type
+- [x] "Create new pack" inline form (title, short name, type auto-set)
+- [x] Publish: `addStickerToSet` or `createNewStickerSet` + `addStickerToSet`
+- [x] On success: switch to Pack Management tab and highlight the target pack
+
+## Phase 7 — Pack Management Tab
+- [x] Empty state with "Create new pack" CTA
+- [x] Pack list dashboard with Static/Video type badge
+- [x] Import pack by short-name
+- [x] Create new pack form (title, short name, type selector)
+- [x] Pack editor: sticker grid view
+- [x] Pack editor: drag-and-drop reorder (`setStickerPositionInSet`)
+- [x] Pack editor: delete sticker (`deleteStickerFromSet`)
+- [x] Pack editor: rename pack title (`setStickerSetTitle`)
+- [x] Pack editor: edit emoji per sticker
+
+## Phase 8 — Polish
+- [ ] Inline error messages for all Telegram API error cases
+- [ ] Modal fallback for errors with no inline space
+- [ ] Responsive layout check

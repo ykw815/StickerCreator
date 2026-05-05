@@ -1,0 +1,358 @@
+import { useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { CredentialsGuard } from './CredentialsGuard'
+import { CropEditor } from './CropEditor'
+import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
+import { transcodeStatic, transcodeVideo } from '@/lib/ffmpeg'
+import { getMe, createNewStickerSet, addStickerToSet } from '@/lib/telegram'
+import type { CropParams, StickerType } from '@/types'
+import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+
+type Step = 'source' | 'edit' | 'processing' | 'review' | 'publishing'
+
+interface Props {
+  onPublishSuccess: (packShortName: string) => void
+  onGoToSettings: () => void
+}
+
+export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
+  const token = getBotToken()
+  const userId = getUserId()
+  const hasCredentials = Boolean(token && userId)
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const chunksRef = useRef<Blob[]>([])
+
+  const [step, setStep] = useState<Step>('source')
+  const [sourceFile, setSourceFile] = useState<File | Blob | null>(null)
+  const [stickerType, setStickerType] = useState<StickerType>('static')
+  const [cropParams, setCropParams] = useState<CropParams | null>(null)
+  const [trimStart, setTrimStart] = useState(0)
+  const [trimDuration, setTrimDuration] = useState(3)
+  const [processedBlob, setProcessedBlob] = useState<Blob | null>(null)
+  const [emoji, setEmoji] = useState('🌟')
+  const [packTarget, setPackTarget] = useState<'existing' | 'new'>('existing')
+  const [selectedPack, setSelectedPack] = useState('')
+  const [newPackTitle, setNewPackTitle] = useState('')
+  const [newPackShortName, setNewPackShortName] = useState('')
+  const [error, setError] = useState('')
+  const [sizeWarning, setSizeWarning] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const [recordingSeconds, setRecordingSeconds] = useState(0)
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  function isVideoMime(file: File | Blob) {
+    const type = file.type
+    return type.startsWith('video/') || type === 'image/gif'
+  }
+
+  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (!f) return
+    const isVid = isVideoMime(f)
+    setStickerType(isVid ? 'video' : 'static')
+    setSourceFile(f)
+    setCropParams(null)
+    setError('')
+    setStep('edit')
+  }
+
+  async function handleScreenCapture() {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 } })
+      chunksRef.current = []
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+      recorderRef.current = recorder
+      recorder.ondataavailable = e => { if (e.data.size > 0) chunksRef.current.push(e.data) }
+      recorder.onstop = () => {
+        stream.getTracks().forEach(t => t.stop())
+        if (recordTimerRef.current) clearInterval(recordTimerRef.current)
+        setRecording(false)
+        setRecordingSeconds(0)
+        const blob = new Blob(chunksRef.current, { type: 'video/webm' })
+        setStickerType('video')
+        setSourceFile(blob)
+        setCropParams(null)
+        setError('')
+        setStep('edit')
+      }
+      recorder.start()
+      setRecording(true)
+      setRecordingSeconds(0)
+      let secs = 0
+      recordTimerRef.current = setInterval(() => {
+        secs++
+        setRecordingSeconds(secs)
+        if (secs >= 60) recorder.stop()
+      }, 1000)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Screen capture failed')
+    }
+  }
+
+  function handleStopRecording() {
+    recorderRef.current?.stop()
+  }
+
+  async function handleTranscode() {
+    if (!sourceFile || !cropParams) return
+    setError('')
+    setSizeWarning(false)
+    setStep('processing')
+    try {
+      let blob: Blob
+      if (stickerType === 'video') {
+        blob = await transcodeVideo(sourceFile, cropParams, trimStart, trimDuration)
+      } else {
+        blob = await transcodeStatic(sourceFile as File, cropParams)
+      }
+      if (blob.size > 256 * 1024) setSizeWarning(true)
+      setProcessedBlob(blob)
+
+      const packs = getPacks().filter(p => p.type === stickerType)
+      if (packs.length > 0) {
+        setPackTarget('existing')
+        setSelectedPack(packs[0]!.shortName)
+      } else {
+        setPackTarget('new')
+        setSelectedPack('')
+      }
+      setStep('review')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Transcoding failed')
+      setStep('edit')
+    }
+  }
+
+  async function handlePublish() {
+    if (!processedBlob) return
+    setError('')
+    setStep('publishing')
+    try {
+      let botUsername = getBotUsername()
+      if (!botUsername) {
+        const me = await getMe(token)
+        botUsername = me.username ?? me.first_name
+        setBotUsername(botUsername)
+      }
+      const format = stickerType === 'video' ? 'video' : 'static'
+
+      if (packTarget === 'new') {
+        if (!newPackTitle.trim() || !newPackShortName.trim()) {
+          setError('Pack title and short name are required')
+          setStep('review')
+          return
+        }
+        if (!/^[a-zA-Z0-9_]+$/.test(newPackShortName)) {
+          setError('Short name may only contain letters, digits and underscores')
+          setStep('review')
+          return
+        }
+        const fullName = `${newPackShortName}_by_${botUsername}`
+        await createNewStickerSet(token, userId, fullName, newPackTitle.trim(), processedBlob, emoji, format)
+        addPack({ shortName: newPackShortName, title: newPackTitle.trim(), type: stickerType })
+        onPublishSuccess(newPackShortName)
+      } else {
+        const pack = getPacks().find(p => p.shortName === selectedPack)
+        if (!pack) { setError('Pack not found'); setStep('review'); return }
+        const fullName = `${pack.shortName}_by_${botUsername}`
+        await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
+        onPublishSuccess(pack.shortName)
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Publish failed')
+      setStep('review')
+    }
+  }
+
+  function reset() {
+    setStep('source')
+    setSourceFile(null)
+    setCropParams(null)
+    setProcessedBlob(null)
+    setEmoji('🌟')
+    setError('')
+    setSizeWarning(false)
+    setNewPackTitle('')
+    setNewPackShortName('')
+    if (fileInputRef.current) fileInputRef.current.value = ''
+  }
+
+  if (!hasCredentials) return <CredentialsGuard onGoToSettings={onGoToSettings} />
+
+  /* ── Source selection ── */
+  if (step === 'source') {
+    return (
+      <div className="space-y-4">
+        {recording ? (
+          <div className="flex flex-col items-center gap-4 rounded-lg border p-6 text-center">
+            <div className="flex items-center gap-2 text-red-500 font-medium">
+              <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-500 animate-pulse" />
+              Recording ({60 - recordingSeconds}s remaining)
+            </div>
+            <Button variant="destructive" onClick={handleStopRecording}>Stop Recording</Button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload className="h-8 w-8 text-muted-foreground" />
+              <span className="text-sm font-medium">Upload File</span>
+              <span className="text-xs text-muted-foreground">Image or video</span>
+            </button>
+            <button
+              className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
+              onClick={handleScreenCapture}
+            >
+              <Monitor className="h-8 w-8 text-muted-foreground" />
+              <span className="text-sm font-medium">Screen Capture</span>
+              <span className="text-xs text-muted-foreground">Max 60 seconds</span>
+            </button>
+          </div>
+        )}
+        <input ref={fileInputRef} type="file" accept="image/*,video/*" className="hidden" onChange={handleFileUpload} />
+        {error && (
+          <p className="flex items-center gap-2 text-sm text-destructive">
+            <AlertCircle className="h-4 w-4" /> {error}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  /* ── Edit ── */
+  if (step === 'edit') {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={reset}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
+          <span className="text-sm text-muted-foreground">{stickerType === 'video' ? 'Video' : 'Image'} — crop to 1:1</span>
+        </div>
+        {sourceFile && (
+          <CropEditor
+            file={sourceFile}
+            isVideo={stickerType === 'video'}
+            onCropChange={setCropParams}
+            onTrimChange={(s, d) => { setTrimStart(s); setTrimDuration(d) }}
+          />
+        )}
+        {error && <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" /> {error}</p>}
+        <Button onClick={handleTranscode} disabled={!cropParams} className="w-full">
+          Transcode
+        </Button>
+      </div>
+    )
+  }
+
+  /* ── Processing ── */
+  if (step === 'processing') {
+    return (
+      <div className="flex flex-col items-center gap-4 py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground">Processing with ffmpeg…</p>
+      </div>
+    )
+  }
+
+  /* ── Review & Publish ── */
+  if (step === 'review' || step === 'publishing') {
+    const existingPacks = getPacks().filter(p => p.type === stickerType)
+    const botUsername = getBotUsername()
+    const previewUrl = processedBlob ? URL.createObjectURL(processedBlob) : ''
+
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setStep('edit')} disabled={step === 'publishing'}>
+            <ArrowLeft className="h-4 w-4 mr-1" />Back
+          </Button>
+        </div>
+
+        {/* Preview */}
+        <div className="flex justify-center">
+          {stickerType === 'video' ? (
+            <video src={previewUrl} className="h-40 w-40 rounded-lg object-contain bg-black" autoPlay muted loop playsInline />
+          ) : (
+            <img src={previewUrl} className="h-40 w-40 rounded-lg object-contain bg-muted" alt="preview" />
+          )}
+        </div>
+
+        {sizeWarning && (
+          <p className="flex items-center gap-2 text-sm text-amber-600">
+            <AlertCircle className="h-4 w-4" />
+            Output is larger than 256 KB — Telegram may reject it.
+          </p>
+        )}
+
+        {/* Emoji */}
+        <div className="space-y-1.5">
+          <Label>Emoji</Label>
+          <Input value={emoji} onChange={e => setEmoji(e.target.value)} className="w-20 text-center text-lg" maxLength={2} />
+        </div>
+
+        {/* Pack selection */}
+        <div className="space-y-3">
+          <Label>Add to pack</Label>
+          <div className="flex gap-2">
+            {existingPacks.length > 0 && (
+              <Button
+                variant={packTarget === 'existing' ? 'default' : 'outline'}
+                size="sm"
+                onClick={() => setPackTarget('existing')}
+              >Existing</Button>
+            )}
+            <Button
+              variant={packTarget === 'new' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setPackTarget('new')}
+            >New pack</Button>
+          </div>
+
+          {packTarget === 'existing' && existingPacks.length > 0 && (
+            <select
+              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              value={selectedPack}
+              onChange={e => setSelectedPack(e.target.value)}
+            >
+              {existingPacks.map(p => (
+                <option key={p.shortName} value={p.shortName}>{p.title}</option>
+              ))}
+            </select>
+          )}
+
+          {packTarget === 'new' && (
+            <div className="space-y-2">
+              <Input placeholder="Pack title" value={newPackTitle} onChange={e => setNewPackTitle(e.target.value)} />
+              <div className="space-y-1">
+                <Input
+                  placeholder="short_name"
+                  value={newPackShortName}
+                  onChange={e => setNewPackShortName(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
+                />
+                {newPackShortName && botUsername && (
+                  <p className="text-xs text-muted-foreground">Full name: {newPackShortName}_by_{botUsername}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {error && <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" /> {error}</p>}
+
+        <Button onClick={handlePublish} disabled={step === 'publishing'} className="w-full">
+          {step === 'publishing'
+            ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Publishing…</>
+            : <><CheckCircle2 className="mr-2 h-4 w-4" />Publish to Telegram</>
+          }
+        </Button>
+      </div>
+    )
+  }
+
+  return null
+}
