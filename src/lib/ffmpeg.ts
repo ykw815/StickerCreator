@@ -30,7 +30,7 @@ export async function transcodeStatic(file: File, crop: CropParams): Promise<Blo
   const h = roundToEven(crop.h)
   await ff.exec([
     '-i', inName,
-    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512`,
+    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
     '-frames:v', '1',
     'out.png',
   ])
@@ -58,7 +58,7 @@ export async function transcodeVideo(
     '-ss', String(trimStart),
     '-i', inName,
     '-t', String(trimDuration),
-    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512`,
+    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
     '-c:v', 'libvpx-vp9',
     '-pix_fmt', 'yuva420p',
     '-an',
