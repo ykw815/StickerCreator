@@ -11,6 +11,7 @@ import {
 } from '@/lib/telegram'
 import { createPackWithPlaceholder } from '@/lib/placeholder'
 import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
+import { titleToShortName, trimShortName } from '@/lib/utils'
 import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen } from 'lucide-react'
 
 interface Props {
@@ -294,18 +295,26 @@ function CreatePackForm({ onCreated, onCancel, token, userId }: {
   userId: string
 }) {
   const [title, setTitle] = useState('')
-  const [shortName, setShortName] = useState('')
   const [type, setType] = useState<StickerType>('static')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const botUsername = getBotUsername()
 
+  const slug = title.trim() ? titleToShortName(title.trim()) : ''
+  const trimmedSlug = slug && botUsername ? trimShortName(slug, botUsername) : slug
+
   async function handleSubmit() {
-    if (!title.trim() || !shortName.trim()) { setError('Title and short name are required'); return }
-    if (!/^[a-zA-Z0-9_]+$/.test(shortName)) { setError('Short name may only contain letters, digits and underscores'); return }
+    if (!title.trim()) { setError('Title is required'); return }
     setError('')
     setLoading(true)
     try {
+      let uname = botUsername
+      if (!uname) {
+        const me = await getMe(token)
+        uname = me.username ?? me.first_name
+        setBotUsername(uname)
+      }
+      const shortName = trimShortName(titleToShortName(title.trim()), uname)
       const { placeholderFileUniqueId } = await createPackWithPlaceholder(token, userId, shortName, title.trim(), type)
       const pack: Pack = { shortName, title: title.trim(), type, placeholderFileUniqueId }
       addPack(pack)
@@ -320,19 +329,19 @@ function CreatePackForm({ onCreated, onCancel, token, userId }: {
   return (
     <div className="space-y-4 rounded-lg border p-4">
       <h3 className="font-medium">New Pack</h3>
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <Label>Title</Label>
         <Input placeholder="My Sticker Pack" value={title} onChange={e => setTitle(e.target.value)} />
-      </div>
-      <div className="space-y-1">
-        <Label>Short name</Label>
-        <Input
-          placeholder="my_pack"
-          value={shortName}
-          onChange={e => setShortName(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
-        />
-        {shortName && botUsername && (
-          <p className="text-xs text-muted-foreground">Full name: {shortName}_by_{botUsername}</p>
+        {title.length > 64 && (
+          <p className="flex items-center gap-1.5 text-xs text-amber-600">
+            <AlertCircle className="h-3.5 w-3.5" />
+            Title must be 64 characters or fewer.
+          </p>
+        )}
+        {trimmedSlug && (
+          <p className="text-xs text-muted-foreground">
+            Full name: <span className="font-mono">{trimmedSlug}_by_{botUsername ?? '…'}</span>
+          </p>
         )}
       </div>
       <div className="space-y-2">

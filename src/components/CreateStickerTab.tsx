@@ -6,8 +6,9 @@ import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo } from '@/lib/ffmpeg'
-import { addStickerToSet } from '@/lib/telegram'
+import { addStickerToSet, getMe } from '@/lib/telegram'
 import { createPackWithPlaceholder } from '@/lib/placeholder'
+import { titleToShortName, trimShortName } from '@/lib/utils'
 import type { CropParams, StickerType } from '@/types'
 import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 
@@ -38,7 +39,6 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const [packTarget, setPackTarget] = useState<'existing' | 'new'>('existing')
   const [selectedPack, setSelectedPack] = useState('')
   const [newPackTitle, setNewPackTitle] = useState('')
-  const [newPackShortName, setNewPackShortName] = useState('')
   const [error, setError] = useState('')
   const [sizeWarning, setSizeWarning] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -136,26 +136,27 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
       const format = stickerType === 'video' ? 'video' : 'static'
 
       if (packTarget === 'new') {
-        if (!newPackTitle.trim() || !newPackShortName.trim()) {
-          setError('Pack title and short name are required')
+        if (!newPackTitle.trim()) {
+          setError('Pack title is required')
           setStep('review')
           return
         }
-        if (!/^[a-zA-Z0-9_]+$/.test(newPackShortName)) {
-          setError('Short name may only contain letters, digits and underscores')
-          setStep('review')
-          return
+        let uname = getBotUsername()
+        if (!uname) {
+          const me = await getMe(token)
+          uname = me.username ?? me.first_name
+          setBotUsername(uname)
         }
+        const shortName = trimShortName(titleToShortName(newPackTitle.trim()), uname)
         const { fullName, placeholderFileUniqueId } = await createPackWithPlaceholder(
-          token, userId, newPackShortName, newPackTitle.trim(), stickerType,
+          token, userId, shortName, newPackTitle.trim(), stickerType,
         )
         await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
-        addPack({ shortName: newPackShortName, title: newPackTitle.trim(), type: stickerType, placeholderFileUniqueId })
-        onPublishSuccess(newPackShortName)
+        addPack({ shortName, title: newPackTitle.trim(), type: stickerType, placeholderFileUniqueId })
+        onPublishSuccess(shortName)
       } else {
         let botUsername = getBotUsername()
         if (!botUsername) {
-          const { getMe } = await import('@/lib/telegram') // lazy — only needed for existing-pack path
           const me = await getMe(token)
           botUsername = me.username ?? me.first_name
           setBotUsername(botUsername)
@@ -181,7 +182,6 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     setError('')
     setSizeWarning(false)
     setNewPackTitle('')
-    setNewPackShortName('')
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -331,17 +331,27 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
 
           {packTarget === 'new' && (
             <div className="space-y-2">
-              <Input placeholder="Pack title" value={newPackTitle} onChange={e => setNewPackTitle(e.target.value)} />
-              <div className="space-y-1">
-                <Input
-                  placeholder="short_name"
-                  value={newPackShortName}
-                  onChange={e => setNewPackShortName(e.target.value.replace(/[^a-zA-Z0-9_]/g, ''))}
-                />
-                {newPackShortName && botUsername && (
-                  <p className="text-xs text-muted-foreground">Full name: {newPackShortName}_by_{botUsername}</p>
-                )}
-              </div>
+              <Input
+                placeholder="Pack title"
+                value={newPackTitle}
+                onChange={e => setNewPackTitle(e.target.value)}
+              />
+              {newPackTitle.length > 64 && (
+                <p className="flex items-center gap-1.5 text-xs text-amber-600">
+                  <AlertCircle className="h-3.5 w-3.5" />
+                  Title must be 64 characters or fewer.
+                </p>
+              )}
+              {newPackTitle.trim() && (() => {
+                const slug = titleToShortName(newPackTitle.trim())
+                const trimmed = botUsername ? trimShortName(slug, botUsername) : slug
+                const suffix = botUsername ? `_by_${botUsername}` : '_by_…'
+                return (
+                  <p className="text-xs text-muted-foreground">
+                    Full name: <span className="font-mono">{trimmed}{suffix}</span>
+                  </p>
+                )
+              })()}
             </div>
           )}
         </div>
