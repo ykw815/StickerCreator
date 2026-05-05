@@ -21,16 +21,28 @@ export async function loadFFmpeg(): Promise<FFmpeg> {
 }
 
 // Always round DOWN so crop dimensions never exceed image bounds.
-// Math.round would round odd numbers up, causing FFmpeg to error on odd-dimension images.
 function roundToEven(n: number) {
   return Math.floor(n / 2) * 2
 }
 
+function toError(e: unknown): Error {
+  if (e instanceof Error) return e
+  return new Error(String(e))
+}
+
 async function exec(ff: FFmpeg, args: string[]): Promise<void> {
   ffmpegLog.length = 0
-  const code = await ff.exec(args)
+  let code: number
+  try {
+    code = await ff.exec(args)
+  } catch (e) {
+    throw toError(e)
+  }
   if (code !== 0) {
-    const relevant = ffmpegLog.filter(l => /error|invalid|unable|failed/i.test(l)).slice(-5).join(' | ')
+    const relevant = ffmpegLog
+      .filter(l => /error|invalid|unable|failed|no such/i.test(l))
+      .slice(-5)
+      .join('\n')
     throw new Error(relevant || `FFmpeg exited with code ${code}`)
   }
 }
@@ -70,11 +82,13 @@ export async function transcodeVideo(
 
   const w = roundToEven(crop.w)
   const h = roundToEven(crop.h)
+  // -ss after -i for accurate seeking; required for screen-captured WebM
+  // files which often lack a seek index.
   await exec(ff, [
-    '-ss', String(trimStart),
     '-i', inName,
+    '-ss', String(trimStart),
     '-t', String(trimDuration),
-    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
+    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512:force_original_aspect_ratio=decrease,format=yuva420p,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
     '-c:v', 'libvpx-vp9',
     '-pix_fmt', 'yuva420p',
     '-an',

@@ -123,7 +123,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
       }
       setStep('review')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Transcoding failed')
+      setError(e instanceof Error ? e.message : String(e))
       setStep('edit')
     }
   }
