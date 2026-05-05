@@ -167,6 +167,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     const v = videoRef.current!
     if (!v.videoWidth || !v.videoHeight) return
     const ms = { w: v.videoWidth, h: v.videoHeight }
+    setMediaSize(ms)
     setVideoDuration(v.duration)
     setTrimStart(0)
     setTrimEnd(Math.min(3, v.duration))
