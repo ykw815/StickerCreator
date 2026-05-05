@@ -1,7 +1,7 @@
-Project Overview: Telegram Sticker Studio
+Project Overview: Telegram Sticker Creator
 =========================================
 
-A 100% client-side Single Page Application (SPA) for creating and managing Telegram sticker packs (Static & Video). The app allows users to provide their own Telegram Bot Token to act as a personal "Sticker Studio" backend.
+A 100% client-side Single Page Application (SPA) for creating and managing Telegram sticker packs (Static & Video). The app allows users to provide their own Telegram Bot Token to act as a personal "Sticker Creator" backend.
 
 Core Constraints & Architecture
 -------------------------------

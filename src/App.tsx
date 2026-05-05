@@ -19,7 +19,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-background">
       <div className="mx-auto max-w-lg px-4 py-6">
-        <h1 className="mb-6 text-xl font-bold tracking-tight">Sticker Studio</h1>
+        <h1 className="mb-6 text-xl font-bold tracking-tight">Sticker Creator</h1>
         <Tabs value={activeTab} onValueChange={v => setActiveTab(v as Tab)}>
           <TabsList className="grid w-full grid-cols-3 mb-6">
             <TabsTrigger value="create" className="flex items-center gap-1.5 text-xs sm:text-sm">
