@@ -112,7 +112,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
   const containerRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const objectURL = useRef<string | null>(null)
+  const [url, setUrl] = useState('')
 
   const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null)
   const [containerSize, setContainerSize] = useState<{ w: number; h: number } | null>(null)
@@ -124,11 +124,10 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
   const [trimEnd, setTrimEnd] = useState(3)
 
   const dragRef = useRef<DragState | null>(null)
-
   useEffect(() => {
-    const url = URL.createObjectURL(file)
-    objectURL.current = url
-    return () => { URL.revokeObjectURL(url) }
+    const u = URL.createObjectURL(file)
+    setUrl(u)
+    return () => { URL.revokeObjectURL(u) }
   }, [file])
 
   useEffect(() => {
@@ -158,6 +157,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
 
   function handleImageLoad() {
     const img = imgRef.current!
+    if (!img.naturalWidth || !img.naturalHeight) return
     const ms = { w: img.naturalWidth, h: img.naturalHeight }
     setMediaSize(ms)
     if (containerSize) initCropBox(ms, containerSize)
@@ -165,8 +165,8 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
 
   function handleVideoLoad() {
     const v = videoRef.current!
+    if (!v.videoWidth || !v.videoHeight) return
     const ms = { w: v.videoWidth, h: v.videoHeight }
-    setMediaSize(ms)
     setVideoDuration(v.duration)
     setTrimStart(0)
     setTrimEnd(Math.min(3, v.duration))
@@ -232,8 +232,6 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     setTrimEnd(clamped)
     if (onTrimChange) onTrimChange(trimStart, clamped - trimStart)
   }
-
-  const url = objectURL.current ?? ''
 
   return (
     <div className="space-y-3">
