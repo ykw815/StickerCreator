@@ -4,6 +4,17 @@ import type { CropParams } from '@/types'
 interface DisplayRect { x: number; y: number; w: number; h: number }
 interface CropBox { x: number; y: number; size: number }
 
+type DragAction = 'move' | 'resize-nw' | 'resize-ne' | 'resize-sw' | 'resize-se'
+interface DragState {
+  action: DragAction
+  startX: number
+  startY: number
+  origBox: CropBox
+}
+
+const HANDLE_HIT = 18
+const MIN_SIZE = 40
+
 function getContainRect(cw: number, ch: number, mw: number, mh: number): DisplayRect {
   const ca = cw / ch
   const ma = mw / mh
@@ -26,6 +37,60 @@ function toCropParams(box: CropBox, display: DisplayRect, mw: number): CropParam
   }
 }
 
+function hitTest(px: number, py: number, box: CropBox): DragAction | null {
+  const { x, y, size } = box
+  // corners take priority
+  if (px <= x + HANDLE_HIT && py <= y + HANDLE_HIT) return 'resize-nw'
+  if (px >= x + size - HANDLE_HIT && py <= y + HANDLE_HIT) return 'resize-ne'
+  if (px <= x + HANDLE_HIT && py >= y + size - HANDLE_HIT) return 'resize-sw'
+  if (px >= x + size - HANDLE_HIT && py >= y + size - HANDLE_HIT) return 'resize-se'
+  if (px >= x && px <= x + size && py >= y && py <= y + size) return 'move'
+  return null
+}
+
+function applyDrag(action: DragAction, px: number, py: number, drag: DragState, dr: DisplayRect): CropBox {
+  const { origBox } = drag
+
+  if (action === 'move') {
+    const dx = px - drag.startX
+    const dy = py - drag.startY
+    return {
+      ...origBox,
+      x: Math.max(dr.x, Math.min(dr.x + dr.w - origBox.size, origBox.x + dx)),
+      y: Math.max(dr.y, Math.min(dr.y + dr.h - origBox.size, origBox.y + dy)),
+    }
+  }
+
+  // For each corner: identify the fixed anchor (opposite corner), compute new size
+  if (action === 'resize-se') {
+    const fx = origBox.x, fy = origBox.y
+    const size = Math.max(MIN_SIZE, Math.min(px - fx, py - fy, dr.x + dr.w - fx, dr.y + dr.h - fy))
+    return { x: fx, y: fy, size }
+  }
+  if (action === 'resize-nw') {
+    const fx = origBox.x + origBox.size, fy = origBox.y + origBox.size
+    const size = Math.max(MIN_SIZE, Math.min(fx - px, fy - py, fx - dr.x, fy - dr.y))
+    return { x: fx - size, y: fy - size, size }
+  }
+  if (action === 'resize-ne') {
+    const fx = origBox.x, fy = origBox.y + origBox.size
+    const size = Math.max(MIN_SIZE, Math.min(px - fx, fy - py, dr.x + dr.w - fx, fy - dr.y))
+    return { x: fx, y: fy - size, size }
+  }
+  // resize-sw
+  const fx = origBox.x + origBox.size, fy = origBox.y
+  const size = Math.max(MIN_SIZE, Math.min(fx - px, py - fy, fx - dr.x, dr.y + dr.h - fy))
+  return { x: fx - size, y: fy, size }
+}
+
+const CURSORS: Record<DragAction, string> = {
+  move: 'move',
+  'resize-nw': 'nw-resize',
+  'resize-ne': 'ne-resize',
+  'resize-sw': 'sw-resize',
+  'resize-se': 'se-resize',
+}
+
 interface Props {
   file: File | Blob
   isVideo: boolean
@@ -42,22 +107,20 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
   const [mediaSize, setMediaSize] = useState<{ w: number; h: number } | null>(null)
   const [containerSize, setContainerSize] = useState<{ w: number; h: number } | null>(null)
   const [cropBox, setCropBox] = useState<CropBox | null>(null)
+  const [cursor, setCursor] = useState('default')
 
   const [videoDuration, setVideoDuration] = useState(0)
   const [trimStart, setTrimStart] = useState(0)
   const [trimEnd, setTrimEnd] = useState(3)
 
-  // pointer drag state
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null)
+  const dragRef = useRef<DragState | null>(null)
 
-  // create object URL
   useEffect(() => {
     const url = URL.createObjectURL(file)
     objectURL.current = url
     return () => { URL.revokeObjectURL(url) }
   }, [file])
 
-  // observe container size
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
@@ -69,7 +132,6 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     return () => ro.disconnect()
   }, [])
 
-  // initialise crop box when both sizes are known
   const initCropBox = useCallback((ms: { w: number; h: number }, cs: { w: number; h: number }) => {
     const dr = getContainRect(cs.w, cs.h, ms.w, ms.h)
     const size = Math.min(dr.w, dr.h)
@@ -115,40 +177,45 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     onCropChange(toCropParams(box, dr, mediaSize.w))
   }
 
+  function pointerCoords(e: React.PointerEvent<HTMLDivElement>): { px: number; py: number } {
+    const rect = containerRef.current!.getBoundingClientRect()
+    return { px: e.clientX - rect.left, py: e.clientY - rect.top }
+  }
+
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (!cropBox) return
-    const rect = containerRef.current!.getBoundingClientRect()
-    const px = e.clientX - rect.left
-    const py = e.clientY - rect.top
-    // only start drag if pointer is inside crop box
-    if (px < cropBox.x || px > cropBox.x + cropBox.size || py < cropBox.y || py > cropBox.y + cropBox.size) return
+    e.preventDefault()
+    const { px, py } = pointerCoords(e)
+    const action = hitTest(px, py, cropBox)
+    if (!action) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    dragRef.current = { startX: px, startY: py, origX: cropBox.x, origY: cropBox.y }
+    dragRef.current = { action, startX: px, startY: py, origBox: { ...cropBox } }
+    setCursor(CURSORS[action])
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
-    if (!dragRef.current || !cropBox) return
-    const dr = getDisplayRect()
-    if (!dr) return
-    const rect = containerRef.current!.getBoundingClientRect()
-    const px = e.clientX - rect.left
-    const py = e.clientY - rect.top
-    const dx = px - dragRef.current.startX
-    const dy = py - dragRef.current.startY
-    const newX = Math.max(dr.x, Math.min(dr.x + dr.w - cropBox.size, dragRef.current.origX + dx))
-    const newY = Math.max(dr.y, Math.min(dr.y + dr.h - cropBox.size, dragRef.current.origY + dy))
-    const newBox = { ...cropBox, x: newX, y: newY }
-    setCropBox(newBox)
-    notifyCrop(newBox)
+    const { px, py } = pointerCoords(e)
+
+    if (dragRef.current && cropBox) {
+      const dr = getDisplayRect()
+      if (!dr) return
+      const newBox = applyDrag(dragRef.current.action, px, py, dragRef.current, dr)
+      setCropBox(newBox)
+      notifyCrop(newBox)
+    } else if (cropBox) {
+      // update cursor on hover
+      const action = hitTest(px, py, cropBox)
+      setCursor(action ? CURSORS[action] : 'default')
+    }
   }
 
   function handlePointerUp() {
     dragRef.current = null
+    // reset cursor based on current cropBox position via next move
   }
 
   function handleTrimStartChange(v: number) {
-    const end = Math.min(v + 3, videoDuration)
-    const newEnd = Math.max(end, Math.min(trimEnd, v + 3))
+    const newEnd = Math.max(Math.min(trimEnd, v + 3), v + 0.1)
     setTrimStart(v)
     setTrimEnd(newEnd)
     if (onTrimChange) onTrimChange(v, newEnd - v)
@@ -165,10 +232,10 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
 
   return (
     <div className="space-y-3">
-      {/* Media + crop overlay */}
       <div
         ref={containerRef}
         className="relative w-full aspect-square bg-black overflow-hidden rounded-lg select-none"
+        style={{ cursor }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -178,43 +245,48 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
           <video
             ref={videoRef}
             src={url}
-            className="absolute inset-0 w-full h-full object-contain"
+            className="absolute inset-0 w-full h-full object-contain pointer-events-none"
             onLoadedMetadata={handleVideoLoad}
-            controls
+            autoPlay
+            muted
+            loop
             playsInline
           />
         ) : (
           <img
             ref={imgRef}
             src={url}
-            className="absolute inset-0 w-full h-full object-contain"
+            className="absolute inset-0 w-full h-full object-contain pointer-events-none"
             onLoad={handleImageLoad}
+            draggable={false}
             alt="source"
           />
         )}
 
         {cropBox && dr && (
           <>
-            {/* Overlays outside crop */}
-            <div className="absolute bg-black/60 pointer-events-none" style={{ left: 0, top: 0, width: '100%', height: cropBox.y }} />
-            <div className="absolute bg-black/60 pointer-events-none" style={{ left: 0, top: cropBox.y + cropBox.size, width: '100%', bottom: 0, height: `calc(100% - ${cropBox.y + cropBox.size}px)` }} />
-            <div className="absolute bg-black/60 pointer-events-none" style={{ left: 0, top: cropBox.y, width: cropBox.x, height: cropBox.size }} />
-            <div className="absolute bg-black/60 pointer-events-none" style={{ left: cropBox.x + cropBox.size, top: cropBox.y, right: 0, height: cropBox.size }} />
-            {/* Crop border */}
+            {/* Darkened areas outside crop */}
+            <div className="absolute pointer-events-none bg-black/60" style={{ left: 0, top: 0, width: '100%', height: cropBox.y }} />
+            <div className="absolute pointer-events-none bg-black/60" style={{ left: 0, top: cropBox.y + cropBox.size, width: '100%', height: `calc(100% - ${cropBox.y + cropBox.size}px)` }} />
+            <div className="absolute pointer-events-none bg-black/60" style={{ left: 0, top: cropBox.y, width: cropBox.x, height: cropBox.size }} />
+            <div className="absolute pointer-events-none bg-black/60" style={{ left: cropBox.x + cropBox.size, top: cropBox.y, right: 0, height: cropBox.size }} />
+
+            {/* Crop border + handles */}
             <div
-              className="absolute border-2 border-white cursor-move pointer-events-none"
+              className="absolute border-2 border-white pointer-events-none"
               style={{ left: cropBox.x, top: cropBox.y, width: cropBox.size, height: cropBox.size }}
             >
-              {/* Corner handles */}
-              {([['top-0 left-0', 'nw'], ['top-0 right-0', 'ne'], ['bottom-0 left-0', 'sw'], ['bottom-0 right-0', 'se']] as const).map(([pos]) => (
-                <div key={pos} className={`absolute ${pos} w-3 h-3 bg-white`} />
-              ))}
               {/* Rule-of-thirds guides */}
-              <div className="absolute inset-0 grid grid-cols-3 grid-rows-3">
+              <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none">
                 {Array.from({ length: 9 }).map((_, i) => (
                   <div key={i} className="border border-white/20" />
                 ))}
               </div>
+              {/* Corner handles */}
+              <div className="absolute top-0 left-0 w-4 h-4 border-t-4 border-l-4 border-white -translate-x-0.5 -translate-y-0.5" />
+              <div className="absolute top-0 right-0 w-4 h-4 border-t-4 border-r-4 border-white translate-x-0.5 -translate-y-0.5" />
+              <div className="absolute bottom-0 left-0 w-4 h-4 border-b-4 border-l-4 border-white -translate-x-0.5 translate-y-0.5" />
+              <div className="absolute bottom-0 right-0 w-4 h-4 border-b-4 border-r-4 border-white translate-x-0.5 translate-y-0.5" />
             </div>
           </>
         )}
