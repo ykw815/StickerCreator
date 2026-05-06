@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { getBotToken, setBotToken, getUserId, setUserId, getBotUsername, setBotUsername } from '@/lib/storage'
-import { getMe } from '@/lib/telegram'
+import { getMe, createNewStickerSet } from '@/lib/telegram'
 import { CheckCircle, AlertCircle, Loader2 } from 'lucide-react'
 
 export function SettingsTab() {
@@ -30,6 +30,25 @@ export function SettingsTab() {
       const me = await getMe(token)
       const username = me.username ?? me.first_name
       setBotUsername(username)
+
+      if (userId) {
+        // Probe user_id: Telegram validates user_id before the sticker file,
+        // so an invalid/unstarted user returns "user not found" while a valid
+        // user gets a file-format error — no pack is created in either case.
+        const probe = new Blob([new Uint8Array(1)], { type: 'image/png' })
+        try {
+          await createNewStickerSet(token, userId, `v${Date.now()}_by_${username}`, 'test', probe, '⭐', 'static')
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : ''
+          if (msg.includes('user not found')) {
+            setVerifyMsg(`Bot @${username} is valid, but User ID "${userId}" was not found on Telegram. Send /start to @${username} once, or check your User ID.`)
+            setVerifyState('error')
+            return
+          }
+          // Any other error (bad file, name conflict, etc.) means user_id is recognised — continue
+        }
+      }
+
       setVerifyMsg(`@${username}`)
       setVerifyState('ok')
     } catch (e) {
