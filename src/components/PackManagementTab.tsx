@@ -420,8 +420,8 @@ function ImportPackForm({ onImported, onCancel, token }: { onImported: (pack: Pa
       const set = await getStickerSet(token, fullName)
       const type: StickerType = (set.is_video || set.stickers.some(s => s.is_video)) ? 'video' : 'static'
       const bare = fullName.replace(`_by_${uname}`, '')
-      const first = set.stickers[0]
-      const placeholderFileUniqueId = isPlaceholderEmoji(first?.emoji) ? first!.file_unique_id : undefined
+      const placeholderSticker = set.stickers.find(s => isPlaceholderEmoji(s.emoji))
+      const placeholderFileUniqueId = placeholderSticker?.file_unique_id
       const pack: Pack = { shortName: bare, title: set.title, type, placeholderFileUniqueId }
       addPack(pack)
       onImported(pack)
