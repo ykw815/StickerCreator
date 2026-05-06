@@ -7,7 +7,7 @@ import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo } from '@/lib/transcode'
 import { addStickerToSet, getMe } from '@/lib/telegram'
-import { createPackWithPlaceholder } from '@/lib/placeholder'
+import { createPackWithPlaceholder, movePlaceholderToLast } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import type { CropParams, StickerType } from '@/types'
 import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
@@ -159,6 +159,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
           token, userId, shortName, newPackTitle.trim(), stickerType,
         )
         await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
+        await movePlaceholderToLast(token, fullName, placeholderFileUniqueId)
         addPack({ shortName, title: newPackTitle.trim(), type: stickerType, placeholderFileUniqueId })
         onPublishSuccess(shortName)
       } else {
@@ -172,6 +173,9 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         if (!pack) { setError('Pack not found'); setStep('review'); return }
         const fullName = `${pack.shortName}_by_${botUsername}`
         await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
+        if (pack.placeholderFileUniqueId) {
+          await movePlaceholderToLast(token, fullName, pack.placeholderFileUniqueId)
+        }
         onPublishSuccess(pack.shortName)
       }
     } catch (e) {

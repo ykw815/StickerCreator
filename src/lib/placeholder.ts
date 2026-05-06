@@ -1,9 +1,21 @@
-import { createNewStickerSet, getStickerSet } from './telegram'
+import { createNewStickerSet, getStickerSet, setStickerPositionInSet } from './telegram'
 import { getMe } from './telegram'
 import { getBotUsername, setBotUsername } from './storage'
 import type { StickerType } from '@/types'
 
 export const PLACEHOLDER_EMOJI = '👉🖼🛠🆒'
+
+export async function movePlaceholderToLast(
+  token: string,
+  packFullName: string,
+  placeholderFileUniqueId: string,
+): Promise<void> {
+  const set = await getStickerSet(token, packFullName)
+  const lastIdx = set.stickers.length - 1
+  if (set.stickers[lastIdx]?.file_unique_id === placeholderFileUniqueId) return
+  const placeholder = set.stickers.find(s => s.file_unique_id === placeholderFileUniqueId)
+  if (placeholder) await setStickerPositionInSet(token, placeholder.file_id, lastIdx)
+}
 
 export async function getPlaceholderBlob(type: StickerType): Promise<Blob> {
   const url = import.meta.env.BASE_URL + (type === 'video' ? 'placeholder.webm' : 'placeholder.png')

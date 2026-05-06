@@ -57,9 +57,12 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false)
 
-  // Placeholder sticker is always position 0; never shown in the UI
+  // Placeholder is hidden from UI; its Telegram position may be 0 (legacy) or last (new behaviour)
   const visibleStickers = stickers.filter(s => s.file_unique_id !== pack.placeholderFileUniqueId)
-  const placeholderOffset = pack.placeholderFileUniqueId ? 1 : 0
+  const placeholderAtStart = Boolean(
+    pack.placeholderFileUniqueId && stickers[0]?.file_unique_id === pack.placeholderFileUniqueId,
+  )
+  const placeholderOffset = placeholderAtStart ? 1 : 0
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -142,9 +145,10 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
     const newVisible = [...visibleStickers]
     newVisible.splice(fromVisibleIndex, 1)
     newVisible.splice(toVisibleIndex, 0, moved)
-    // Reconstruct full array: keep placeholder at front if present
     const placeholder = stickers.find(s => s.file_unique_id === pack.placeholderFileUniqueId)
-    setStickers(placeholder ? [placeholder, ...newVisible] : newVisible)
+    setStickers(placeholder
+      ? (placeholderAtStart ? [placeholder, ...newVisible] : [...newVisible, placeholder])
+      : newVisible)
     setActionError('')
     setBusyFileId(moved.file_id)
     try {
