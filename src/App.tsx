@@ -3,9 +3,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { CreateStickerTab } from '@/components/CreateStickerTab'
 import { PackManagementTab } from '@/components/PackManagementTab'
 import { SettingsTab } from '@/components/SettingsTab'
-import { Sticker, Package, Settings } from 'lucide-react'
+import { AboutTab } from '@/components/AboutTab'
+import { Sticker, Package, Settings, Info } from 'lucide-react'
 
-type Tab = 'create' | 'manage' | 'settings'
+type Tab = 'create' | 'manage' | 'settings' | 'about'
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('create')
@@ -17,10 +18,10 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
-      <div className="mx-auto w-full max-w-2xl px-4 py-6 flex-1">
+    <div className="min-h-screen bg-background">
+      <div className="mx-auto w-full max-w-2xl px-4 py-6">
         <Tabs value={activeTab} onValueChange={v => setActiveTab(v as Tab)}>
-          <TabsList className="grid w-full grid-cols-3 mb-6">
+          <TabsList className="grid w-full grid-cols-4 mb-6">
             <TabsTrigger value="create" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Sticker className="h-4 w-4" />
               <span>Create</span>
@@ -32,6 +33,10 @@ export default function App() {
             <TabsTrigger value="settings" className="flex items-center gap-1.5 text-xs sm:text-sm">
               <Settings className="h-4 w-4" />
               <span>Settings</span>
+            </TabsTrigger>
+            <TabsTrigger value="about" className="flex items-center gap-1.5 text-xs sm:text-sm">
+              <Info className="h-4 w-4" />
+              <span>About</span>
             </TabsTrigger>
           </TabsList>
 
@@ -54,13 +59,12 @@ export default function App() {
           <TabsContent value="settings">
             <SettingsTab />
           </TabsContent>
+
+          <TabsContent value="about">
+            <AboutTab />
+          </TabsContent>
         </Tabs>
       </div>
-
-      <footer className="mx-auto w-full max-w-2xl px-4 py-3 flex items-center justify-between">
-        <span className="text-sm font-semibold tracking-tight">Sticker Creator</span>
-        <span className="text-xs text-muted-foreground">by YKW-Welkin (2026)</span>
-      </footer>
     </div>
   )
 }
