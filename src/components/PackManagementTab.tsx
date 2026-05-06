@@ -459,22 +459,13 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
   const [showImport, setShowImport] = useState(false)
   const botUsername = getBotUsername()
 
-  // Scroll to and briefly animate highlighted pack
+  // Open pack detail directly after publish
   useEffect(() => {
     if (!highlightPack) return
-    const el = document.getElementById(`pack-${highlightPack}`)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      el.classList.add('ring-2', 'ring-primary', 'ring-offset-2')
-      const t = setTimeout(() => {
-        el.classList.remove('ring-2', 'ring-primary', 'ring-offset-2')
-        onHighlightConsumed()
-      }, 2000)
-      return () => clearTimeout(t)
-    } else {
-      onHighlightConsumed()
-    }
-  }, [highlightPack, onHighlightConsumed])
+    const pack = packs.find(p => p.shortName === highlightPack)
+    if (pack) setSelectedPack(pack)
+    onHighlightConsumed()
+  }, [highlightPack, onHighlightConsumed, packs])
 
   if (!hasCredentials) return <CredentialsGuard onGoToSettings={onGoToSettings} />
 
