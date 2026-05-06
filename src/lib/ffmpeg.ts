@@ -100,13 +100,15 @@ export async function transcodeVideo(
   const { outW, outH } = outputDims(w, h)
 
   // -ss after -i: accurate seek, works with non-seekable screen-captured WebM.
+  // yuv420p instead of yuva420p: VP9 alpha encoding is not available in this
+  // WASM build of libvpx and causes a RuntimeError crash.
   await exec(ff, [
     '-i', inName,
     '-ss', String(trimStart),
     '-t', String(trimDuration),
     '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=${outW}:${outH}`,
     '-c:v', 'libvpx-vp9',
-    '-pix_fmt', 'yuva420p',
+    '-pix_fmt', 'yuv420p',
     '-an',
     '-r', '30',
     '-crf', '32',
