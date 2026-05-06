@@ -10,6 +10,7 @@ export async function loadFFmpeg(): Promise<FFmpeg> {
   ffmpeg = new FFmpeg()
   ffmpeg.on('log', ({ message }) => {
     ffmpegLog.push(message)
+    console.log('[FFmpeg]', message)
   })
   const base = 'https://unpkg.com/@ffmpeg/core-mt@0.12.6/dist/esm'
   await ffmpeg.load({
@@ -46,11 +47,14 @@ function toError(e: unknown): Error {
 
 async function exec(ff: FFmpeg, args: string[]): Promise<void> {
   ffmpegLog.length = 0
+  console.log('[FFmpeg args]', args.join(' '))
   let code: number
   try {
     code = await ff.exec(args)
   } catch (e) {
-    throw toError(e)
+    const last = ffmpegLog.slice(-10).join('\n')
+    const base = toError(e).message
+    throw new Error(`${base}\n---\n${last}`)
   }
   if (code !== 0) {
     const relevant = ffmpegLog
