@@ -435,6 +435,10 @@ function ImportPackForm({ onImported, onCancel, token }: { onImported: (pack: Pa
   return (
     <div className="space-y-3 rounded-lg border p-4">
       <h3 className="font-medium">Import Existing Pack</h3>
+      <p className="text-xs text-muted-foreground">
+        Use this to restore a pack after accidentally removing it from the list or after a browser data reset.
+        Only packs created by your current bot and user can be imported.
+      </p>
       <Input placeholder="pack_short_name" value={shortName} onChange={e => setShortName(e.target.value)} />
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex gap-2">
