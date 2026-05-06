@@ -23,7 +23,8 @@ export function setBotUsername(v: string) {
 
 export function getPacks(): Pack[] {
   try {
-    return JSON.parse(localStorage.getItem('createdPacks') ?? '[]') as Pack[]
+    const packs = JSON.parse(localStorage.getItem('createdPacks') ?? '[]') as Pack[]
+    return packs.slice().reverse()
   } catch {
     return []
   }
