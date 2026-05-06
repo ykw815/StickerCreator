@@ -20,14 +20,28 @@ export async function loadFFmpeg(): Promise<FFmpeg> {
   return ffmpeg
 }
 
-// Always round DOWN so crop dimensions never exceed image bounds.
+// Round DOWN to nearest even — never exceed image bounds.
 function roundToEven(n: number) {
   return Math.floor(n / 2) * 2
 }
 
+// Scale the crop so its longer side is 512px; both output dims are even.
+// All arithmetic is in JS so the FFmpeg filter string contains only literals.
+function outputDims(cropW: number, cropH: number): { outW: number; outH: number } {
+  if (cropW >= cropH) {
+    return {
+      outW: 512,
+      outH: Math.max(2, Math.floor((512 * cropH / cropW) / 2) * 2),
+    }
+  }
+  return {
+    outW: Math.max(2, Math.floor((512 * cropW / cropH) / 2) * 2),
+    outH: 512,
+  }
+}
+
 function toError(e: unknown): Error {
-  if (e instanceof Error) return e
-  return new Error(String(e))
+  return e instanceof Error ? e : new Error(String(e))
 }
 
 async function exec(ff: FFmpeg, args: string[]): Promise<void> {
@@ -55,10 +69,11 @@ export async function transcodeStatic(file: File, crop: CropParams): Promise<Blo
 
   const w = roundToEven(crop.w)
   const h = roundToEven(crop.h)
+  const { outW, outH } = outputDims(w, h)
+
   await exec(ff, [
     '-i', inName,
-    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
-    '-pix_fmt', 'rgba',
+    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=${outW}:${outH}`,
     '-frames:v', '1',
     'out.png',
   ])
@@ -82,13 +97,14 @@ export async function transcodeVideo(
 
   const w = roundToEven(crop.w)
   const h = roundToEven(crop.h)
-  // -ss after -i for accurate seeking; required for screen-captured WebM
-  // files which often lack a seek index.
+  const { outW, outH } = outputDims(w, h)
+
+  // -ss after -i: accurate seek, works with non-seekable screen-captured WebM.
   await exec(ff, [
     '-i', inName,
     '-ss', String(trimStart),
     '-t', String(trimDuration),
-    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=512:512:force_original_aspect_ratio=decrease,format=yuva420p,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000`,
+    '-vf', `crop=${w}:${h}:${crop.x}:${crop.y},scale=${outW}:${outH}`,
     '-c:v', 'libvpx-vp9',
     '-pix_fmt', 'yuva420p',
     '-an',
