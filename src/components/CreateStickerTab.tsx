@@ -289,7 +289,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         )}
         {error && <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" /> {error}</p>}
         <Button onClick={handleTranscode} disabled={!cropParams} className="w-full">
-          Transcode
+          Process and preview
         </Button>
       </div>
     )

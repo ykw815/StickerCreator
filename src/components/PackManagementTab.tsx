@@ -18,6 +18,7 @@ interface Props {
   highlightPack: string | null
   onHighlightConsumed: () => void
   onGoToSettings: () => void
+  onGoToCreate: () => void
 }
 
 /* ── Sticker thumbnail ── */
@@ -37,11 +38,12 @@ function StickerThumb({ sticker, token }: { sticker: TelegramSticker; token: str
 }
 
 /* ── Pack editor ── */
-function PackEditor({ pack, token, onBack, onPackDeleted }: {
+function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
   pack: Pack
   token: string
   onBack: () => void
   onPackDeleted: (shortName: string) => void
+  onGoToCreate: () => void
 }) {
   const [stickerSet, setStickerSet] = useState<TelegramStickerSet | null>(null)
   const [stickers, setStickers] = useState<TelegramSticker[]>([])
@@ -217,24 +219,45 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
         <Badge variant={pack.type === 'video' ? 'default' : 'secondary'}>{pack.type === 'video' ? 'Video' : 'Static'}</Badge>
       </div>
 
-      {/* Title */}
-      <div className="flex items-center gap-2">
+      {/* Title row */}
+      <div className="flex items-center gap-1">
         {editingTitle ? (
           <>
             <Input value={titleDraft} onChange={e => setTitleDraft(e.target.value)} className="h-8 text-base font-semibold" />
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={handleRenameTitle}><Check className="h-4 w-4" /></Button>
-            <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => { setEditingTitle(false); setTitleDraft(stickerSet?.title ?? pack.title) }}><X className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={handleRenameTitle}><Check className="h-4 w-4" /></Button>
+            <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={() => { setEditingTitle(false); setTitleDraft(stickerSet?.title ?? pack.title) }}><X className="h-4 w-4" /></Button>
           </>
         ) : (
           <>
-            <h2 className="text-base font-semibold">{stickerSet?.title ?? pack.title}</h2>
-            <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingTitle(true)}><Pencil className="h-3.5 w-3.5" /></Button>
+            <h2 className="text-base font-semibold flex-1 min-w-0 truncate">{stickerSet?.title ?? pack.title}</h2>
+            <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setEditingTitle(true)}><Pencil className="h-3.5 w-3.5" /></Button>
             <a href={`https://t.me/addstickers/${fullName}`} target="_blank" rel="noopener noreferrer">
-              <Button size="icon" variant="ghost" className="h-7 w-7" title="Add to Telegram"><ExternalLink className="h-3.5 w-3.5" /></Button>
+              <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" title="Add to Telegram"><ExternalLink className="h-3.5 w-3.5" /></Button>
             </a>
+            <Button
+              size="icon" variant="ghost"
+              className="h-7 w-7 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+              title="Remove from list"
+              onClick={() => setShowRemoveConfirm(v => !v)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
           </>
         )}
       </div>
+
+      {/* Remove-from-list confirm */}
+      {showRemoveConfirm && (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
+          <p className="text-sm text-muted-foreground">
+            This only removes the pack from this list — it stays in Telegram and can be re-imported anytime.
+          </p>
+          <div className="flex gap-2">
+            <Button variant="destructive" size="sm" onClick={handleRemovePack}>Remove from list</Button>
+            <Button variant="outline" size="sm" onClick={() => setShowRemoveConfirm(false)}>Cancel</Button>
+          </div>
+        </div>
+      )}
 
       {actionError && (
         <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" />{actionError}</p>
@@ -242,81 +265,71 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
 
       {/* Sticker grid */}
       {visibleStickers.length === 0 ? (
-        <p className="text-sm text-muted-foreground py-4 text-center">No stickers yet. Add one from Create Sticker.</p>
+        <div className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed py-10 text-center">
+          <p className="font-medium">No stickers yet</p>
+          <p className="text-sm text-muted-foreground">Create a sticker and add it to this pack.</p>
+          <Button size="sm" onClick={onGoToCreate}><Plus className="mr-2 h-4 w-4" />Create Sticker</Button>
+        </div>
       ) : (
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {(dragPreview ?? visibleStickers).map((s, i) => (
-            <div
-              key={s.file_unique_id}
-              draggable
-              onDragStart={() => handleDragStart(s.file_unique_id)}
-              onDragEnter={() => handleDragEnter(i)}
-              onDragEnd={handleDragEnd}
-              onDragOver={e => e.preventDefault()}
-              className="relative group flex flex-col items-center gap-1 rounded-lg border p-2 bg-card cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
-            >
-              <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100" />
-              <StickerThumb sticker={s} token={token} />
+        <div className="space-y-2">
+          {visibleStickers.length > 1 && (
+            <p className="text-xs text-muted-foreground text-right">Drag to reorder</p>
+          )}
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+            {(dragPreview ?? visibleStickers).map((s, i) => (
+              <div
+                key={s.file_unique_id}
+                draggable
+                onDragStart={() => handleDragStart(s.file_unique_id)}
+                onDragEnter={() => handleDragEnter(i)}
+                onDragEnd={handleDragEnd}
+                onDragOver={e => e.preventDefault()}
+                className="relative group flex flex-col items-center gap-1 rounded-lg border p-2 bg-card cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
+              >
+                <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100" />
+                <StickerThumb sticker={s} token={token} />
 
-              {/* Emoji row */}
-              {editingEmoji === s.file_unique_id ? (
-                <div className="flex items-center gap-1 w-full">
-                  <Input
-                    value={emojiDraft}
-                    onChange={e => setEmojiDraft(e.target.value)}
-                    className="h-6 text-center text-sm px-1 w-full"
-                    maxLength={2}
-                    autoFocus
-                  />
-                  <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => handleEmojiSave(s.file_id)}>
-                    <Check className="h-3 w-3" />
-                  </Button>
-                </div>
-              ) : (
-                <button
-                  className="text-sm hover:scale-110 transition-transform"
-                  title="Edit emoji"
-                  onClick={() => { setEditingEmoji(s.file_unique_id); setEmojiDraft(s.emoji ?? '🌟') }}
-                >
-                  {s.emoji ?? '🌟'}
-                </button>
-              )}
+                {/* Emoji row */}
+                {editingEmoji === s.file_unique_id ? (
+                  <div className="flex items-center gap-1 w-full">
+                    <Input
+                      value={emojiDraft}
+                      onChange={e => setEmojiDraft(e.target.value)}
+                      className="h-6 text-center text-sm px-1 w-full"
+                      maxLength={2}
+                      autoFocus
+                    />
+                    <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => handleEmojiSave(s.file_id)}>
+                      <Check className="h-3 w-3" />
+                    </Button>
+                  </div>
+                ) : (
+                  <button
+                    className="text-sm hover:scale-110 transition-transform"
+                    title="Edit emoji"
+                    onClick={() => { setEditingEmoji(s.file_unique_id); setEmojiDraft(s.emoji ?? '🌟') }}
+                  >
+                    {s.emoji ?? '🌟'}
+                  </button>
+                )}
 
-              {/* Delete */}
-              {busyFileId === s.file_id ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-              ) : (
-                <button
-                  className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-destructive"
-                  onClick={() => handleDeleteSticker(s.file_id)}
-                  title="Delete sticker"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          ))}
+                {/* Delete */}
+                {busyFileId === s.file_id ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+                ) : (
+                  <button
+                    className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-destructive"
+                    onClick={() => handleDeleteSticker(s.file_id)}
+                    title="Delete sticker"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
-
-      {/* Remove from list */}
-      <div className="pt-2 border-t">
-        {showRemoveConfirm ? (
-          <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">
-              This only removes the pack from this site's list — the pack stays in Telegram and can be re-imported anytime.
-            </p>
-            <div className="flex gap-2">
-              <Button variant="destructive" size="sm" onClick={handleRemovePack}>Remove from list</Button>
-              <Button variant="outline" size="sm" onClick={() => setShowRemoveConfirm(false)}>Cancel</Button>
-            </div>
-          </div>
-        ) : (
-          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setShowRemoveConfirm(true)}>
-            <Trash2 className="h-4 w-4 mr-1" />Remove from list
-          </Button>
-        )}
-      </div>
     </div>
   )
 }
@@ -452,7 +465,7 @@ function ImportPackForm({ onImported, onCancel, token }: { onImported: (pack: Pa
 }
 
 /* ── Main component ── */
-export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSettings }: Props) {
+export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSettings, onGoToCreate }: Props) {
   const token = getBotToken()
   const userId = getUserId()
   const hasCredentials = Boolean(token && userId)
@@ -479,6 +492,7 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
         pack={selectedPack}
         token={token}
         onBack={() => setSelectedPack(null)}
+        onGoToCreate={onGoToCreate}
         onPackDeleted={shortName => {
           setPacks(p => p.filter(x => x.shortName !== shortName))
           setSelectedPack(null)

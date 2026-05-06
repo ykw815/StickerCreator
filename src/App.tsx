@@ -48,6 +48,7 @@ export default function App() {
               highlightPack={highlightPack}
               onHighlightConsumed={() => setHighlightPack(null)}
               onGoToSettings={() => setActiveTab('settings')}
+              onGoToCreate={() => setActiveTab('create')}
             />
           </TabsContent>
 
