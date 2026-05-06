@@ -177,13 +177,16 @@ export async function transcodeVideo(
 
     for (let attempt = 0; attempt < 4; attempt++) {
       blob = await encodeFrames(video, canvas, ctx, crop, outW, outH, trimStart, trimDuration, bitrate)
+      const kb = (blob.size / 1024).toFixed(1)
+      const limitKb = (VIDEO_SIZE_LIMIT / 1024).toFixed(0)
+      console.log(`[transcode] attempt ${attempt + 1}/4  bitrate=${(bitrate / 1000).toFixed(0)} kbps  size=${kb} KB  limit=${limitKb} KB  ${blob.size <= VIDEO_SIZE_LIMIT ? '✓ OK' : '✗ over'}`)
       if (blob.size <= VIDEO_SIZE_LIMIT) break
       if (attempt < 3) {
-        // First retry: scale bitrate by the overshoot ratio with a safety margin.
-        // Subsequent retries: cut by 40% each time.
-        bitrate = attempt === 0
+        const nextBitrate = attempt === 0
           ? Math.floor(bitrate * (VIDEO_SIZE_LIMIT / blob.size) * 0.85)
           : Math.floor(bitrate * 0.6)
+        console.log(`[transcode] → reducing bitrate ${(bitrate / 1000).toFixed(0)} → ${(nextBitrate / 1000).toFixed(0)} kbps`)
+        bitrate = nextBitrate
       }
     }
 
