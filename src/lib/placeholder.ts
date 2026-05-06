@@ -4,7 +4,7 @@ import { getBotUsername, setBotUsername } from './storage'
 import type { StickerType } from '@/types'
 
 export async function getPlaceholderBlob(type: StickerType): Promise<Blob> {
-  const url = type === 'video' ? '/placeholder.webm' : '/placeholder.png'
+  const url = import.meta.env.BASE_URL + (type === 'video' ? 'placeholder.webm' : 'placeholder.png')
   const res = await fetch(url)
   if (!res.ok) throw new Error('Failed to load placeholder asset')
   return res.blob()
