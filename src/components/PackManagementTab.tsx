@@ -52,8 +52,9 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   const [editingEmoji, setEditingEmoji] = useState<string | null>(null) // file_unique_id
   const [emojiDraft, setEmojiDraft] = useState('')
   const [actionError, setActionError] = useState('')
-  const dragItem = useRef<number | null>(null)
-  const dragOver = useRef<number | null>(null)
+  const dragUid = useRef<string | null>(null)
+  const dragPreviewRef = useRef<TelegramSticker[] | null>(null)
+  const [dragPreview, setDragPreview] = useState<TelegramSticker[] | null>(null)
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false)
 
@@ -138,29 +139,54 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
     }
   }
 
-  async function handleDrop(toVisibleIndex: number) {
-    if (dragItem.current === null || dragItem.current === toVisibleIndex) return
-    const fromVisibleIndex = dragItem.current
-    const moved = visibleStickers[fromVisibleIndex]!
-    const newVisible = [...visibleStickers]
-    newVisible.splice(fromVisibleIndex, 1)
-    newVisible.splice(toVisibleIndex, 0, moved)
+  function handleDragStart(uid: string) {
+    dragUid.current = uid
+    const initial = [...visibleStickers]
+    dragPreviewRef.current = initial
+    setDragPreview(initial)
+  }
+
+  function handleDragEnter(toIndex: number) {
+    const uid = dragUid.current
+    if (!uid) return
+    const prev = dragPreviewRef.current ?? visibleStickers
+    const fromIndex = prev.findIndex(s => s.file_unique_id === uid)
+    if (fromIndex === -1 || fromIndex === toIndex) return
+    const next = [...prev]
+    const [moved] = next.splice(fromIndex, 1)
+    next.splice(toIndex, 0, moved!)
+    dragPreviewRef.current = next
+    setDragPreview(next)
+  }
+
+  async function handleDragEnd() {
+    const preview = dragPreviewRef.current
+    const uid = dragUid.current
+    dragUid.current = null
+    dragPreviewRef.current = null
+    setDragPreview(null)
+
+    if (!preview || !uid) return
+    const toIndex = preview.findIndex(s => s.file_unique_id === uid)
+    const fromIndex = visibleStickers.findIndex(s => s.file_unique_id === uid)
+    if (toIndex === -1 || fromIndex === toIndex) return
+
+    const moved = preview[toIndex]!
     const placeholder = stickers.find(s => s.file_unique_id === pack.placeholderFileUniqueId)
-    setStickers(placeholder
-      ? (placeholderAtStart ? [placeholder, ...newVisible] : [...newVisible, placeholder])
-      : newVisible)
+    const newStickers = placeholder
+      ? (placeholderAtStart ? [placeholder, ...preview] : [...preview, placeholder])
+      : preview
+    setStickers(newStickers)
     setActionError('')
     setBusyFileId(moved.file_id)
     try {
-      await setStickerPositionInSet(token, moved.file_id, toVisibleIndex + placeholderOffset)
+      await setStickerPositionInSet(token, moved.file_id, toIndex + placeholderOffset)
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Failed to reorder')
-      setStickers(stickers) // revert
+      setStickers(stickers)
     } finally {
       setBusyFileId(null)
     }
-    dragItem.current = null
-    dragOver.current = null
   }
 
   function handleRemovePack() {
@@ -218,13 +244,13 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
         <p className="text-sm text-muted-foreground py-4 text-center">No stickers yet. Add one from Create Sticker.</p>
       ) : (
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {visibleStickers.map((s, i) => (
+          {(dragPreview ?? visibleStickers).map((s, i) => (
             <div
               key={s.file_unique_id}
               draggable
-              onDragStart={() => { dragItem.current = i }}
-              onDragEnter={() => { dragOver.current = i }}
-              onDragEnd={() => handleDrop(dragOver.current ?? i)}
+              onDragStart={() => handleDragStart(s.file_unique_id)}
+              onDragEnter={() => handleDragEnter(i)}
+              onDragEnd={handleDragEnd}
               onDragOver={e => e.preventDefault()}
               className="relative group flex flex-col items-center gap-1 rounded-lg border p-2 bg-card cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
             >
