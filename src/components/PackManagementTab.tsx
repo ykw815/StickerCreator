@@ -320,7 +320,7 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
                   </div>
                 ) : (
                   <button
-                    className="absolute bottom-1 right-1 text-base leading-none drop-shadow hover:scale-110 transition-transform"
+                    className="absolute bottom-1 right-0.5 text-base leading-none drop-shadow hover:scale-110 transition-transform"
                     title="Edit emoji"
                     onClick={() => { setEditingEmoji(s.file_unique_id); setEmojiDraft(s.emoji ?? '🌟') }}
                   >
