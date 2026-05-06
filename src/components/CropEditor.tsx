@@ -238,6 +238,24 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     dragRef.current = null
   }
 
+  function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (!cropBox) return
+    const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
+    if (!arrows.includes(e.key)) return
+    e.preventDefault()
+    const dr = getDisplayRect()
+    if (!dr) return
+    const step = e.shiftKey ? 10 : 1
+    let { x, y, w, h } = cropBox
+    if (e.key === 'ArrowLeft')  x = Math.max(dr.x, x - step)
+    if (e.key === 'ArrowRight') x = Math.min(dr.x + dr.w - w, x + step)
+    if (e.key === 'ArrowUp')    y = Math.max(dr.y, y - step)
+    if (e.key === 'ArrowDown')  y = Math.min(dr.y + dr.h - h, y + step)
+    const newBox = { x, y, w, h }
+    setCropBox(newBox)
+    notifyCrop(newBox)
+  }
+
   function handleTrimStartChange(v: number) {
     const maxDur = Math.min(3, videoDuration - v)
     const dur = Math.min(trimDuration, maxDur)
@@ -261,12 +279,14 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     <div className="space-y-3">
       <div
         ref={containerRef}
-        className="relative w-full aspect-square bg-black overflow-hidden rounded-lg select-none"
+        tabIndex={0}
+        className="relative w-full aspect-square bg-black overflow-hidden rounded-lg select-none focus:outline-none"
         style={{ cursor }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
+        onKeyDown={handleKeyDown}
       >
         {url && (isVideo ? (
           <video
@@ -319,6 +339,8 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
           </>
         )}
       </div>
+
+      <p className="text-xs text-muted-foreground text-right">Click crop area · Arrow keys to nudge · Shift+Arrow ×10</p>
 
       {/* Trim sliders for video */}
       {isVideo && videoDuration > 0 && (
