@@ -5,16 +5,16 @@ function roundToEven(n: number) {
   return Math.floor(n / 2) * 2
 }
 
-function outputDims(cropW: number, cropH: number): { outW: number; outH: number } {
+function outputDims(cropW: number, cropH: number, maxPx = 512): { outW: number; outH: number } {
   if (cropW >= cropH) {
     return {
-      outW: 512,
-      outH: Math.max(2, Math.floor((512 * cropH / cropW) / 2) * 2),
+      outW: maxPx,
+      outH: Math.max(2, Math.floor((maxPx * cropH / cropW) / 2) * 2),
     }
   }
   return {
-    outW: Math.max(2, Math.floor((512 * cropW / cropH) / 2) * 2),
-    outH: 512,
+    outW: Math.max(2, Math.floor((maxPx * cropW / cropH) / 2) * 2),
+    outH: maxPx,
   }
 }
 
@@ -53,9 +53,6 @@ export async function transcodeStatic(file: File, crop: CropParams): Promise<Blo
   }
 }
 
-// Single encode pass at a given fps. Seeks the video to trimStart before encoding.
-// Bitrate CBR is a hint only — Chrome's VP9 encoder ignores it for complex content.
-// Frame count (fps × duration) is the real size lever.
 async function encodeFrames(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
@@ -66,6 +63,7 @@ async function encodeFrames(
   trimStart: number,
   trimDuration: number,
   fps: number,
+  bitrate: number,
 ): Promise<Blob> {
   const srcW = roundToEven(crop.w)
   const srcH = roundToEven(crop.h)
@@ -92,7 +90,7 @@ async function encodeFrames(
     codec: 'vp09.00.41.08',
     width: outW,
     height: outH,
-    bitrate: 2_000_000,
+    bitrate,
     bitrateMode: 'constant',
     framerate: fps,
   })
@@ -139,16 +137,18 @@ async function encodeFrames(
 export const VIDEO_SIZE_LIMIT = 256 * 1024
 export const STATIC_SIZE_LIMIT = 512 * 1024
 
-const RETRY_FPS = [30, 24, 15, 10]
+const MAX_RETRIES = 10
+const INITIAL_FPS = 30
+const INITIAL_BITRATE = 2_000_000
+// Total attempts = MAX_RETRIES normal + 1 final 256px fallback
+export const TRANSCODE_TOTAL_ATTEMPTS = MAX_RETRIES + 1
 
-// Encode a video clip to VP9 WebM using WebCodecs VideoEncoder + webm-muxer.
-// Retries with progressively lower fps if output exceeds 256 KB — bitrate CBR is
-// ignored by Chrome's encoder for complex content, but fewer frames reliably shrinks the file.
 export async function transcodeVideo(
   file: File | Blob,
   crop: CropParams,
   trimStart: number,
   trimDuration: number,
+  onAttempt?: (attempt: number, total: number) => void,
 ): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined') {
     throw new Error(
@@ -158,7 +158,7 @@ export async function transcodeVideo(
 
   const w = roundToEven(crop.w)
   const h = roundToEven(crop.h)
-  const { outW, outH } = outputDims(w, h)
+  const { outW, outH } = outputDims(w, h, 512)
 
   const canvas = document.createElement('canvas')
   canvas.width = outW
@@ -178,17 +178,33 @@ export async function transcodeVideo(
 
     let blob!: Blob
 
-    for (let attempt = 0; attempt < RETRY_FPS.length; attempt++) {
-      const fps = RETRY_FPS[attempt]!
-      blob = await encodeFrames(video, canvas, ctx, crop, outW, outH, trimStart, trimDuration, fps)
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      const fps = INITIAL_FPS - attempt * 2                          // 30 → 12
+      const bitrate = Math.floor(INITIAL_BITRATE * Math.pow(0.75, attempt))
+      onAttempt?.(attempt + 1, TRANSCODE_TOTAL_ATTEMPTS)
+      blob = await encodeFrames(video, canvas, ctx, crop, outW, outH, trimStart, trimDuration, fps, bitrate)
       const kb = (blob.size / 1024).toFixed(1)
       const ok = blob.size <= VIDEO_SIZE_LIMIT
-      console.log(`[transcode] attempt ${attempt + 1}/${RETRY_FPS.length}  fps=${fps}  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  ${ok ? '✓ OK' : '✗ over'}`)
-      if (ok) break
-      if (attempt < RETRY_FPS.length - 1) {
-        console.log(`[transcode] → reducing fps ${fps} → ${RETRY_FPS[attempt + 1]}`)
+      console.log(`[transcode] attempt ${attempt + 1}/${TRANSCODE_TOTAL_ATTEMPTS}  fps=${fps}  bitrate=${(bitrate / 1000).toFixed(0)} kbps  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  ${ok ? '✓ OK' : '✗ over'}`)
+      if (ok) return blob
+      if (attempt < MAX_RETRIES - 1) {
+        console.log(`[transcode] → next: fps=${fps - 2}  bitrate=${(Math.floor(bitrate * 0.75) / 1000).toFixed(0)} kbps`)
       }
     }
+
+    // Final fallback: 256px at the last fps/bitrate values
+    const finalFps = INITIAL_FPS - (MAX_RETRIES - 1) * 2            // = 12
+    const finalBitrate = Math.floor(INITIAL_BITRATE * Math.pow(0.75, MAX_RETRIES - 1))
+    const { outW: outW256, outH: outH256 } = outputDims(w, h, 256)
+    const canvas256 = document.createElement('canvas')
+    canvas256.width = outW256
+    canvas256.height = outH256
+    const ctx256 = canvas256.getContext('2d')!
+    onAttempt?.(TRANSCODE_TOTAL_ATTEMPTS, TRANSCODE_TOTAL_ATTEMPTS)
+    blob = await encodeFrames(video, canvas256, ctx256, crop, outW256, outH256, trimStart, trimDuration, finalFps, finalBitrate)
+    const kb = (blob.size / 1024).toFixed(1)
+    const ok = blob.size <= VIDEO_SIZE_LIMIT
+    console.log(`[transcode] attempt ${TRANSCODE_TOTAL_ATTEMPTS}/${TRANSCODE_TOTAL_ATTEMPTS}  fps=${finalFps}  bitrate=${(finalBitrate / 1000).toFixed(0)} kbps  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  256px fallback  ${ok ? '✓ OK' : '✗ over'}`)
 
     return blob
   } finally {

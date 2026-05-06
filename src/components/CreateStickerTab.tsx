@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label'
 import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
-import { transcodeStatic, transcodeVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT } from '@/lib/transcode'
+import { transcodeStatic, transcodeVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
 import { addStickerToSet, getMe } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
@@ -56,6 +56,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [isDragOver, setIsDragOver] = useState(false)
+  const [transcodeAttempt, setTranscodeAttempt] = useState(0)
 
   const handleFile = useCallback((f: File | Blob) => {
     setStickerType(isVideoMime(f) ? 'video' : 'static')
@@ -129,11 +130,12 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     if (!sourceFile || !cropParams) return
     setError('')
     setSizeWarning(false)
+    setTranscodeAttempt(0)
     setStep('processing')
     try {
       let blob: Blob
       if (stickerType === 'video') {
-        blob = await transcodeVideo(sourceFile, cropParams, trimStart, trimDuration)
+        blob = await transcodeVideo(sourceFile, cropParams, trimStart, trimDuration, (n) => setTranscodeAttempt(n))
       } else {
         blob = await transcodeStatic(sourceFile as File, cropParams)
       }
@@ -295,10 +297,18 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
 
   /* ── Processing ── */
   if (step === 'processing') {
+    const isFinalAttempt = transcodeAttempt === TRANSCODE_TOTAL_ATTEMPTS
     return (
       <div className="flex flex-col items-center gap-4 py-12">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
         <p className="text-sm text-muted-foreground">Transcoding…</p>
+        {transcodeAttempt > 1 && (
+          <p className="text-xs text-muted-foreground">
+            {isFinalAttempt
+              ? `Final attempt at reduced resolution…`
+              : `Attempt ${transcodeAttempt} / ${TRANSCODE_TOTAL_ATTEMPTS}`}
+          </p>
+        )}
       </div>
     )
   }
