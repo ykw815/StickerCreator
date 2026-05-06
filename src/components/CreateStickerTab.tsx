@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -35,6 +35,13 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const [trimStart, setTrimStart] = useState(0)
   const [trimDuration, setTrimDuration] = useState(3)
   const [processedBlob, setProcessedBlob] = useState<Blob | null>(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  useEffect(() => {
+    if (!processedBlob) { setPreviewUrl(''); return }
+    const url = URL.createObjectURL(processedBlob)
+    setPreviewUrl(url)
+    return () => { URL.revokeObjectURL(url) }
+  }, [processedBlob])
   const [emoji, setEmoji] = useState('🌟')
   const [packTarget, setPackTarget] = useState<'existing' | 'new'>('existing')
   const [selectedPack, setSelectedPack] = useState('')
@@ -258,7 +265,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     return (
       <div className="flex flex-col items-center gap-4 py-12">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Processing with ffmpeg…</p>
+        <p className="text-sm text-muted-foreground">Transcoding…</p>
       </div>
     )
   }
@@ -267,7 +274,6 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   if (step === 'review' || step === 'publishing') {
     const existingPacks = getPacks().filter(p => p.type === stickerType)
     const botUsername = getBotUsername()
-    const previewUrl = processedBlob ? URL.createObjectURL(processedBlob) : ''
 
     return (
       <div className="space-y-5">

@@ -12,7 +12,7 @@ All implementation tasks are tracked in `TASK.md` with checkboxes. Mark each tas
 
 **Sticker Creator** is a 100% client-side SPA for creating and managing Telegram sticker packs (static & animated). Users supply their own Telegram Bot Token; all processing happens in the browser.
 
-**Stack:** Vite + React + Tailwind CSS v4 + shadcn/ui (base-nova style, @base-ui/react primitives) + Lucide Icons + ffmpeg.wasm
+**Stack:** Vite + React + Tailwind CSS v4 + shadcn/ui (base-nova style, @base-ui/react primitives) + Lucide Icons + webm-muxer
 
 ## Commands
 
@@ -29,15 +29,6 @@ Local git repo on `main` branch. Commit after each meaningful change. Git identi
 
 ## Critical Infrastructure
 
-ffmpeg.wasm requires SharedArrayBuffer, which requires these HTTP headers on every response:
-
-```
-Cross-Origin-Embedder-Policy: require-corp
-Cross-Origin-Opener-Policy: same-origin
-```
-
-Set via `server.headers` in `vite.config.ts` for local dev. Nginx handles them in production.
-
 Tailwind v4 is configured via `postcss.config.js` using `@tailwindcss/postcss` (not the Vite plugin). Theme tokens are mapped in `src/index.css` via `@theme inline { --color-* }`. Do **not** add a `tailwind.config.js`.
 
 ## Architecture
@@ -50,9 +41,9 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 ### Tab 1 — Create Sticker
 1. **Source selection:** file upload (`<input type="file">`) or screen capture (`getDisplayMedia`). Auto-stop screen recording at 60 s.
 2. **Editing UI:** 1:1 crop mask overlay (draggable). Trim slider (capped at 3.0 s) shown for video only — static images get crop only. `video/*` and `image/gif` go through the video pipeline; everything else is static.
-3. **Transcoding via ffmpeg.wasm** (`src/lib/ffmpeg.ts`): loaded on demand from `@ffmpeg/core-mt` CDN.
-   - Static → PNG 512×512
-   - Video → WebM VP9 512×512 30fps no audio, target <256 KB (`-crf 32 -b:v 0`). If output exceeds 256 KB, show inline warning — no automatic re-encode.
+3. **Transcoding** (`src/lib/transcode.ts`): fully client-side, no CDN WASM.
+   - Static → PNG via Canvas `drawImage` + `toBlob`. Supports any format the browser can display.
+   - Video → WebM VP9 via **WebCodecs `VideoEncoder`** (Chrome 94+ / Edge 94+) + **webm-muxer**. Bitrate is derived from trim duration targeting 75% of the 256 KB budget with CBR so output reliably fits Telegram's limit. If output still exceeds 256 KB, shows inline warning. Requires Chrome/Edge; shows clear error on unsupported browsers.
 4. **Review & publish:** preview processed file, emoji (default 🌟, editable). User picks an existing pack (filtered to matching type) or creates a new one. On success, switch to Tab 2 and highlight the updated pack.
 
 **New-pack publish flow:**

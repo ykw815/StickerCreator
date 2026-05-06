@@ -47,7 +47,6 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   const [stickers, setStickers] = useState<TelegramSticker[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [notYetCreated, setNotYetCreated] = useState(false)
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState(pack.title)
   const [editingEmoji, setEditingEmoji] = useState<string | null>(null) // file_unique_id
@@ -64,7 +63,6 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
-    setNotYetCreated(false)
     try {
       let uname = getBotUsername()
       if (!uname) {
@@ -79,11 +77,10 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
       setTitleDraft(set.title)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Failed to load pack'
-      if (msg.includes('STICKERSET_INVALID')) {
-        setNotYetCreated(true)
-      } else {
-        setError(msg)
-      }
+      setError(msg.includes('STICKERSET_INVALID')
+        ? 'Pack not found on Telegram — it may have been deleted.'
+        : msg
+      )
     } finally {
       setLoading(false)
     }
@@ -170,23 +167,6 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
     <div className="flex flex-col items-center gap-3 py-10">
       <Loader2 className="h-6 w-6 animate-spin text-primary" />
       <p className="text-sm text-muted-foreground">Loading pack…</p>
-    </div>
-  )
-
-  if (notYetCreated) return (
-    <div className="space-y-4">
-      <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
-      <div className="rounded-lg border border-dashed p-6 text-center space-y-2">
-        <p className="font-medium text-sm">{pack.title}</p>
-        <p className="text-sm text-muted-foreground">
-          This pack hasn't been published to Telegram yet.
-          Go to <strong>Create Sticker</strong> and publish your first sticker to initialize it.
-        </p>
-        <Badge variant={pack.type === 'video' ? 'default' : 'secondary'} className="mt-1">
-          {pack.type === 'video' ? 'Video' : 'Static'}
-        </Badge>
-      </div>
-      <Button variant="outline" size="sm" className="text-destructive" onClick={handleRemovePack}>Remove from list</Button>
     </div>
   )
 
@@ -421,7 +401,6 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
   const [selectedPack, setSelectedPack] = useState<Pack | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
-  const highlightRef = useRef<HTMLDivElement | null>(null)
 
   // Scroll to and briefly animate highlighted pack
   useEffect(() => {
@@ -497,7 +476,7 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
           <Button onClick={() => setShowCreate(true)}><Plus className="mr-2 h-4 w-4" />Create Pack</Button>
         </div>
       ) : (
-        <div className="grid gap-2" ref={highlightRef}>
+        <div className="grid gap-2">
           {packs.map(pack => (
             <div
               key={pack.shortName}
