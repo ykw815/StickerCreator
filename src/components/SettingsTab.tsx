@@ -11,11 +11,13 @@ export function SettingsTab() {
   const [userId, setUserIdState] = useState(getUserId)
   const [verifyState, setVerifyState] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle')
   const [verifyMsg, setVerifyMsg] = useState('')
+  const [notFoundBot, setNotFoundBot] = useState('')
 
   function handleTokenChange(v: string) {
     setToken(v)
     setBotToken(v)
     setVerifyState('idle')
+    setNotFoundBot('')
   }
 
   function handleUserIdChange(v: string) {
@@ -40,13 +42,15 @@ export function SettingsTab() {
       } catch (e) {
         const msg = e instanceof Error ? e.message : ''
         if (msg.includes('user not found')) {
-          setVerifyMsg(`Bot @${username} is valid, but User ID "${userId}" was not found. Send /start to @${username} once, or check your User ID.`)
+          setNotFoundBot(username)
+          setVerifyMsg(userId)
           setVerifyState('error')
           return
         }
         // Any other error (bad file, name conflict, etc.) means user_id is recognised — continue
       }
 
+      setNotFoundBot('')
       setVerifyMsg(`@${username}`)
       setVerifyState('ok')
     } catch (e) {
@@ -102,8 +106,13 @@ export function SettingsTab() {
         )}
         {verifyState === 'error' && (
           <span className="flex items-center gap-1.5 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4" />
-            {verifyMsg}
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            {notFoundBot ? (
+              <span>
+                Bot <a href={`https://t.me/${notFoundBot}`} target="_blank" rel="noopener noreferrer" className="underline">@{notFoundBot}</a> is valid, but User ID &ldquo;{verifyMsg}&rdquo; was not found.
+                {' '}Send <a href={`https://t.me/${notFoundBot}`} target="_blank" rel="noopener noreferrer" className="underline">/start to @{notFoundBot}</a> once, or check your User ID.
+              </span>
+            ) : verifyMsg}
           </span>
         )}
         {verifyState === 'idle' && savedUsername && (
