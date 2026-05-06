@@ -55,6 +55,7 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
   const dragItem = useRef<number | null>(null)
   const dragOver = useRef<number | null>(null)
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false)
 
   // Placeholder sticker is always position 0; never shown in the UI
   const visibleStickers = stickers.filter(s => s.file_unique_id !== pack.placeholderFileUniqueId)
@@ -266,6 +267,25 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
           ))}
         </div>
       )}
+
+      {/* Remove from list */}
+      <div className="pt-2 border-t">
+        {showRemoveConfirm ? (
+          <div className="space-y-2">
+            <p className="text-sm text-muted-foreground">
+              This only removes the pack from this site's list — the pack stays in Telegram and can be re-imported anytime.
+            </p>
+            <div className="flex gap-2">
+              <Button variant="destructive" size="sm" onClick={handleRemovePack}>Remove from list</Button>
+              <Button variant="outline" size="sm" onClick={() => setShowRemoveConfirm(false)}>Cancel</Button>
+            </div>
+          </div>
+        ) : (
+          <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" onClick={() => setShowRemoveConfirm(true)}>
+            <Trash2 className="h-4 w-4 mr-1" />Remove from list
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
