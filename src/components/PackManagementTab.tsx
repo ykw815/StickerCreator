@@ -12,7 +12,7 @@ import {
 import { createPackWithPlaceholder } from '@/lib/placeholder'
 import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
 import { titleToShortName, trimShortName } from '@/lib/utils'
-import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen } from 'lucide-react'
+import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen, ExternalLink } from 'lucide-react'
 
 interface Props {
   highlightPack: string | null
@@ -197,6 +197,9 @@ function PackEditor({ pack, token, onBack, onPackDeleted }: {
           <>
             <h2 className="text-base font-semibold">{stickerSet?.title ?? pack.title}</h2>
             <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setEditingTitle(true)}><Pencil className="h-3.5 w-3.5" /></Button>
+            <a href={`https://t.me/addstickers/${fullName}`} target="_blank" rel="noopener noreferrer">
+              <Button size="icon" variant="ghost" className="h-7 w-7" title="Add to Telegram"><ExternalLink className="h-3.5 w-3.5" /></Button>
+            </a>
           </>
         )}
       </div>
@@ -401,6 +404,7 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
   const [selectedPack, setSelectedPack] = useState<Pack | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const botUsername = getBotUsername()
 
   // Scroll to and briefly animate highlighted pack
   useEffect(() => {
@@ -490,9 +494,22 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
                   <p className="text-xs text-muted-foreground">{pack.shortName}</p>
                 </div>
               </div>
-              <Badge variant={pack.type === 'video' ? 'default' : 'secondary'} className="shrink-0">
-                {pack.type === 'video' ? 'Video' : 'Static'}
-              </Badge>
+              <div className="flex items-center gap-2 shrink-0">
+                {botUsername && (
+                  <a
+                    href={`https://t.me/addstickers/${pack.shortName}_by_${botUsername}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={e => e.stopPropagation()}
+                    title="Add to Telegram"
+                  >
+                    <ExternalLink className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors" />
+                  </a>
+                )}
+                <Badge variant={pack.type === 'video' ? 'default' : 'secondary'}>
+                  {pack.type === 'video' ? 'Video' : 'Static'}
+                </Badge>
+              </div>
             </div>
           ))}
         </div>
