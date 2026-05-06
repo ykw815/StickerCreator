@@ -12,15 +12,5 @@ export default defineConfig({
   },
   server: {
     host: true,
-    cors: {
-      origin: '*',
-    },
-    headers: {
-      'Cross-Origin-Embedder-Policy': 'require-corp',
-      'Cross-Origin-Opener-Policy': 'same-origin',
-    },
-  },
-  optimizeDeps: {
-    exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'],
   },
 })
