@@ -33,54 +33,64 @@ Tailwind v4 is configured via `postcss.config.js` using `@tailwindcss/postcss` (
 
 ## Architecture
 
-The app is a 3-tab UI (shadcn/ui `Tabs`):
+The app is a 4-tab UI (shadcn/ui `Tabs`): Create · Packs · Settings · About. Max width `max-w-2xl`.
 
 ### Guard — Missing credentials
-If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directing the user to Tab 3. Never silently fail.
+If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directing the user to Tab 3 (Settings). Never silently fail.
 
 ### Tab 1 — Create Sticker
-1. **Source selection:** file upload (`<input type="file">`) or screen capture (`getDisplayMedia`). Auto-stop screen recording at 60 s.
-2. **Editing UI:** 1:1 crop mask overlay (draggable). Trim slider (capped at 3.0 s) shown for video only — static images get crop only. `video/*` and `image/gif` go through the video pipeline; everything else is static.
+1. **Source selection:** file upload (`<input type="file">`), screen capture (`getDisplayMedia`), drag-and-drop, or Ctrl+V paste. Auto-stop screen recording at 60 s.
+2. **Editing UI:** crop mask overlay (draggable, resizable via corner handles). Arrow keys nudge the crop box 1 px; Shift+Arrow nudges 10 px. Trim slider (capped at 3.0 s) shown for video only. `video/*` and `image/gif` go through the video pipeline; everything else is static.
 3. **Transcoding** (`src/lib/transcode.ts`): fully client-side, no CDN WASM.
-   - Static → PNG via Canvas `drawImage` + `toBlob`. Supports any format the browser can display.
-   - Video → WebM VP9 via **WebCodecs `VideoEncoder`** (Chrome 94+ / Edge 94+) + **webm-muxer**. Bitrate is derived from trim duration targeting 75% of the 256 KB budget with CBR so output reliably fits Telegram's limit. If output still exceeds 256 KB, shows inline warning. Requires Chrome/Edge; shows clear error on unsupported browsers.
-4. **Review & publish:** preview processed file, emoji (default 🌟, editable). User picks an existing pack (filtered to matching type) or creates a new one. On success, switch to Tab 2 and highlight the updated pack.
+   - Static → PNG via Canvas `drawImage` + `toBlob`. Max size 512 KB.
+   - Video → WebM VP9 via **WebCodecs `VideoEncoder`** (Chrome 94+ / Edge 94+) + **webm-muxer**. Chrome's VP9 CBR encoder ignores bitrate for complex content; the real size lever is frame count. Retries up to 10 times stepping fps down by 2 each attempt (30 → 12) and bitrate by 25%; if all fail, one final pass at 256 px resolution. UI shows attempt counter from attempt 2. Max size 256 KB.
+4. **Review & publish:** preview processed file, emoji (default 🌟, editable; `™️` is reserved and blocked). User picks an existing pack (filtered to matching type) or creates a new one. On success, switches to Tab 2 and opens the pack detail directly.
 
 **New-pack publish flow:**
 1. `createPackWithPlaceholder()` — creates the Telegram set with the placeholder sticker, returns `placeholderFileUniqueId`
 2. `addStickerToSet()` — adds the real sticker
-3. `addPack()` — saves to localStorage with `placeholderFileUniqueId`
+3. `movePlaceholderToLast()` — keeps the placeholder at the last position
+4. `addPack()` — saves to localStorage with `placeholderFileUniqueId`
 
 ### Tab 2 — Pack Management
-- **Empty state:** "No packs yet" with a CTA to create a new pack.
-- **Dashboard:** list packs from localStorage; each pack shows its type (Static / Video).
-- **Import:** add existing packs by short-name.
-- **Create new pack:** calls `createPackWithPlaceholder()` immediately — the pack exists in Telegram from creation. User sets display title, short name (alphanumeric + underscores), and type. Final Telegram name: `[short_name]_by_[bot_username]`.
-- **Editor:** drag-and-drop reorder (`setStickerPositionInSet`), delete (`deleteStickerFromSet`), rename (`setStickerSetTitle`), edit emoji per sticker.
+- **List view:** packs ordered newest-first. Empty state has a CTA to create a pack.
+- **Import:** restores a pack lost from localStorage. Only works for packs created by the current bot+user. Shows explanatory text.
+- **Create new pack:** calls `createPackWithPlaceholder()` immediately — the pack exists in Telegram from creation.
+- **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab.
 
 ### Tab 3 — Settings
-- Input fields for Bot Token and Telegram User ID, persisted to localStorage.
-- "Verify Bot" button calls `getMe` and displays the bot username (also saved to localStorage as `botUsername`).
+- Input fields for Bot Token (required) and Telegram User ID (required), persisted to localStorage.
+- "Verify and Save" button: calls `getMe`, then probes user_id by attempting to create a dummy pack with a 1-byte blob — Telegram validates user_id before the file, so "user not found" means the user hasn't sent `/start` to the bot. No pack is actually created.
+- Changing the token clears the stored `botUsername`.
+
+### Tab 4 — About
+- App name, short description, how-it-works bullets, privacy note, and author credit.
 
 ## Placeholder Sticker
 
-Telegram does not allow creating an empty sticker set. Every new pack is initialised with a hidden "Created by Sticker Creator" placeholder sticker.
+Telegram does not allow creating an empty sticker set. Every new pack is initialised with a hidden placeholder sticker.
 
-- **Assets:** `public/placeholder.png` (static) and `public/placeholder.webm` (1-second VP9 video). Source PNG lives in `placeholder/placeholder.png`.
-- **Helper:** `src/lib/placeholder.ts` → `createPackWithPlaceholder()` creates the Telegram set with the placeholder and returns the `placeholderFileUniqueId`.
-- **Storage:** `Pack.placeholderFileUniqueId` is persisted in localStorage so the placeholder can be filtered out across sessions.
-- **Pack editor:** the placeholder is filtered from the visible sticker grid and never shown to the user. Drag-drop positions are offset by +1 to account for it at Telegram position 0.
+- **Emoji:** `™️` (U+2122 + VS-16) — rare enough to serve as a sentinel. `isPlaceholderEmoji()` strips VS-16 before comparing to handle Telegram dropping it. This emoji is blocked in the Create and Pack editor emoji inputs.
+- **Assets:** `public/placeholder.png` (static) and `public/placeholder.webm` (1-second VP9 video).
+- **Helper:** `src/lib/placeholder.ts` → `createPackWithPlaceholder()` creates the set and returns `placeholderFileUniqueId`. `movePlaceholderToLast()` repositions it after each sticker add.
+- **Storage:** `Pack.placeholderFileUniqueId` is persisted in localStorage.
+- **Pack editor:** filtered from the visible sticker grid. `placeholderAtStart` flag handles legacy packs where placeholder was at position 0.
+- **Import detection:** `set.stickers.find(s => isPlaceholderEmoji(s.emoji))` — scans all positions since `movePlaceholderToLast` places it last.
 
 ## Telegram API Notes
 
 - Pack name format: `[name]_by_[bot_username]`
 - `sticker_type: "regular"` for both static and video packs
+- `emoji_list: [emoji]` — pass a single emoji string as a one-element array. Do **not** spread multi-char strings; emojis with variation selectors (e.g. `™️`) are 2 code units and would split incorrectly.
 - Key methods: `createNewStickerSet`, `addStickerToSet`, `deleteStickerFromSet`, `setStickerPositionInSet`, `setStickerSetTitle`, `setStickerEmojiList`, `getMe`, `getFile`
 - All calls use `https://api.telegram.org/bot<token>/<method>` with `FormData`. `InputSticker` objects are JSON-encoded strings referencing attached files via `attach://field_name`.
+- Sticker thumbnails: use direct `<img src>` / `<video src>` — never `fetch()`, which enforces CORS (Telegram file endpoint has no CORS headers).
 
 ## Storage
 
 localStorage keys: `botToken`, `userId`, `botUsername`, `createdPacks` (JSON array of `Pack` objects with `shortName`, `title`, `type`, `placeholderFileUniqueId?`).
+
+`getPacks()` returns packs in reverse insertion order (newest-first). Storage order is unchanged.
 
 ## Error Handling
 

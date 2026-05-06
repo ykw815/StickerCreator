@@ -16,6 +16,7 @@ export function SettingsTab() {
   function handleTokenChange(v: string) {
     setToken(v)
     setBotToken(v)
+    setBotUsername('')
     setVerifyState('idle')
     setNotFoundBot('')
   }
@@ -79,7 +80,7 @@ export function SettingsTab() {
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="user-id">Telegram User ID <span className="text-destructive">*</span></Label>
+        <Label htmlFor="user-id">Telegram User ID</Label>
         <Input
           id="user-id"
           placeholder="123456789"
