@@ -30,11 +30,11 @@ function StickerThumb({ sticker, token }: { sticker: TelegramSticker; token: str
     return () => { cancelled = true }
   }, [token, sticker.file_id])
 
-  if (!url) return <div className="h-16 w-16 rounded bg-muted animate-pulse" />
+  if (!url) return <div className="absolute inset-0 bg-muted animate-pulse" />
   if (sticker.is_video) {
-    return <video src={url} className="h-16 w-16 rounded object-contain bg-black" autoPlay muted loop playsInline />
+    return <video src={url} className="absolute inset-0 w-full h-full object-contain" autoPlay muted loop playsInline />
   }
-  return <img src={url} className="h-16 w-16 rounded object-contain bg-muted" alt={sticker.emoji ?? ''} />
+  return <img src={url} className="absolute inset-0 w-full h-full object-contain" alt={sticker.emoji ?? ''} />
 }
 
 /* ── Pack editor ── */
@@ -275,7 +275,7 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
           {visibleStickers.length > 1 && (
             <p className="text-xs text-muted-foreground text-right">Drag to reorder</p>
           )}
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
             {(dragPreview ?? visibleStickers).map((s, i) => (
               <div
                 key={s.file_unique_id}
@@ -284,45 +284,47 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
                 onDragEnter={() => handleDragEnter(i)}
                 onDragEnd={handleDragEnd}
                 onDragOver={e => e.preventDefault()}
-                className="relative group flex flex-col items-center gap-1 rounded-lg border p-2 bg-card cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
+                className="relative group aspect-square rounded-lg border overflow-hidden bg-muted cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
               >
-                <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100" />
                 <StickerThumb sticker={s} token={token} />
 
-                {/* Emoji row */}
+                {/* Grip — top-left on hover */}
+                <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-white drop-shadow opacity-0 group-hover:opacity-100" />
+
+                {/* Delete — top-right on hover */}
+                {busyFileId === s.file_id ? (
+                  <Loader2 className="absolute top-1 right-1 h-3.5 w-3.5 animate-spin text-white drop-shadow" />
+                ) : (
+                  <button
+                    className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-destructive drop-shadow"
+                    onClick={() => handleDeleteSticker(s.file_id)}
+                    title="Delete sticker"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+
+                {/* Emoji — bottom-right, always visible */}
                 {editingEmoji === s.file_unique_id ? (
-                  <div className="flex items-center gap-1 w-full">
+                  <div className="absolute bottom-1 right-1 flex items-center gap-0.5">
                     <Input
                       value={emojiDraft}
                       onChange={e => setEmojiDraft(e.target.value)}
-                      className="h-6 text-center text-sm px-1 w-full"
+                      className="h-6 w-10 text-center text-xs px-1"
                       maxLength={2}
                       autoFocus
                     />
-                    <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => handleEmojiSave(s.file_id)}>
+                    <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0 bg-background/80" onClick={() => handleEmojiSave(s.file_id)}>
                       <Check className="h-3 w-3" />
                     </Button>
                   </div>
                 ) : (
                   <button
-                    className="text-sm hover:scale-110 transition-transform"
+                    className="absolute bottom-1 right-1 text-base leading-none bg-background/60 rounded px-0.5 hover:scale-110 transition-transform"
                     title="Edit emoji"
                     onClick={() => { setEditingEmoji(s.file_unique_id); setEmojiDraft(s.emoji ?? '🌟') }}
                   >
                     {s.emoji ?? '🌟'}
-                  </button>
-                )}
-
-                {/* Delete */}
-                {busyFileId === s.file_id ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-                ) : (
-                  <button
-                    className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-destructive"
-                    onClick={() => handleDeleteSticker(s.file_id)}
-                    title="Delete sticker"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
