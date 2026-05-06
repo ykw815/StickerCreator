@@ -97,14 +97,16 @@ export async function transcodeVideo(
     error: (e) => { encoderError = toError(e) },
   })
 
-  // Bitrate derived from duration so output always fits in Telegram's 256 KB limit
-  // (targeting 90% to leave room for container overhead; capped at 2 Mbps).
-  const bitrate = Math.min(2_000_000, Math.floor(256 * 1024 * 8 * 0.9 / trimDuration))
+  // Target 75% of 256 KB so there is headroom for container overhead.
+  // CBR enforces the rate as a hard constraint rather than a target, preventing
+  // VBR overshoot (20–40% typical) from pushing complex scenes over 256 KB.
+  const bitrate = Math.min(2_000_000, Math.floor(256 * 1024 * 8 * 0.75 / trimDuration))
   encoder.configure({
     codec: 'vp09.00.41.08', // VP9 profile 0, level 4.1, 8-bit
     width: outW,
     height: outH,
     bitrate,
+    bitrateMode: 'constant',
     framerate: 30,
   })
 
