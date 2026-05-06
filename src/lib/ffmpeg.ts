@@ -12,11 +12,12 @@ export async function loadFFmpeg(): Promise<FFmpeg> {
     ffmpegLog.push(message)
     console.log('[FFmpeg]', message)
   })
-  const base = 'https://unpkg.com/@ffmpeg/core-mt@0.12.6/dist/esm'
+  // Single-threaded core: no pthreads/SharedArrayBuffer, avoids WASM OOB
+  // crashes in libvpx-vp9 that occur with the multi-threaded (core-mt) build.
+  const base = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm'
   await ffmpeg.load({
     coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript'),
     wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm'),
-    workerURL: await toBlobURL(`${base}/ffmpeg-core.worker.js`, 'text/javascript'),
   })
   return ffmpeg
 }
