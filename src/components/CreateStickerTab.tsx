@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label'
 import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
-import { transcodeStatic, transcodeVideo } from '@/lib/transcode'
+import { transcodeStatic, transcodeVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT } from '@/lib/transcode'
 import { addStickerToSet, getMe } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
@@ -137,7 +137,8 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
       } else {
         blob = await transcodeStatic(sourceFile as File, cropParams)
       }
-      if (blob.size > 256 * 1024) setSizeWarning(true)
+      const limit = stickerType === 'video' ? VIDEO_SIZE_LIMIT : STATIC_SIZE_LIMIT
+      if (blob.size > limit) setSizeWarning(true)
       setProcessedBlob(blob)
 
       const packs = getPacks().filter(p => p.type === stickerType)
@@ -327,7 +328,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         {sizeWarning && (
           <p className="flex items-center gap-2 text-sm text-amber-600">
             <AlertCircle className="h-4 w-4" />
-            Output is larger than 256 KB — Telegram may reject it.
+            Output is larger than {stickerType === 'video' ? '256' : '512'} KB — Telegram may reject it.
           </p>
         )}
 

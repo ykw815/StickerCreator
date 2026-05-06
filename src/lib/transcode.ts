@@ -1,12 +1,10 @@
 import { Muxer, ArrayBufferTarget } from 'webm-muxer'
 import type { CropParams } from '@/types'
 
-// Round DOWN to nearest even — never exceed image bounds.
 function roundToEven(n: number) {
   return Math.floor(n / 2) * 2
 }
 
-// Scale the crop so its longer side is 512px; both output dims are even.
 function outputDims(cropW: number, cropH: number): { outW: number; outH: number } {
   if (cropW >= cropH) {
     return {
@@ -24,7 +22,6 @@ function toError(e: unknown): Error {
   return e instanceof Error ? e : new Error(String(e))
 }
 
-// Crop and scale a static image to PNG using Canvas — no external library needed.
 export async function transcodeStatic(file: File, crop: CropParams): Promise<Blob> {
   const w = roundToEven(crop.w)
   const h = roundToEven(crop.h)
@@ -56,18 +53,92 @@ export async function transcodeStatic(file: File, crop: CropParams): Promise<Blo
   }
 }
 
+// Single encode pass at a given bitrate. Seeks the video to trimStart before encoding.
+async function encodeFrames(
+  video: HTMLVideoElement,
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  crop: CropParams,
+  outW: number,
+  outH: number,
+  trimStart: number,
+  trimDuration: number,
+  bitrate: number,
+): Promise<Blob> {
+  const srcW = roundToEven(crop.w)
+  const srcH = roundToEven(crop.h)
+
+  await new Promise<void>(resolve => {
+    video.addEventListener('seeked', () => resolve(), { once: true })
+    video.currentTime = trimStart
+  })
+
+  const target = new ArrayBufferTarget()
+  const muxer = new Muxer({
+    target,
+    video: { codec: 'V_VP9', width: outW, height: outH, frameRate: 30 },
+    firstTimestampBehavior: 'offset',
+  })
+
+  let encoderError: Error | null = null
+  const encoder = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (e) => { encoderError = toError(e) },
+  })
+
+  encoder.configure({
+    codec: 'vp09.00.41.08',
+    width: outW,
+    height: outH,
+    bitrate,
+    bitrateMode: 'constant',
+    framerate: 30,
+  })
+
+  const deadline = trimStart + trimDuration
+  let frameCount = 0
+
+  await new Promise<void>((resolve, reject) => {
+    let rafId: number
+    function draw() {
+      if (encoderError) { cancelAnimationFrame(rafId); reject(encoderError); return }
+      if (video.currentTime >= deadline || video.ended) {
+        cancelAnimationFrame(rafId)
+        video.pause()
+        resolve()
+        return
+      }
+      const nextFrameTime = trimStart + frameCount / 30
+      if (video.currentTime >= nextFrameTime) {
+        ctx.drawImage(video, crop.x, crop.y, srcW, srcH, 0, 0, outW, outH)
+        const frame = new VideoFrame(canvas, {
+          timestamp: Math.round(frameCount * (1_000_000 / 30)),
+          duration: Math.round(1_000_000 / 30),
+        })
+        encoder.encode(frame, { keyFrame: frameCount % 30 === 0 })
+        frame.close()
+        frameCount++
+      }
+      rafId = requestAnimationFrame(draw)
+    }
+    video.play().then(() => { rafId = requestAnimationFrame(draw) }).catch(reject)
+  })
+
+  if (encoderError) throw encoderError
+  try {
+    await encoder.flush()
+    muxer.finalize()
+    return new Blob([target.buffer], { type: 'video/webm' })
+  } finally {
+    encoder.close()
+  }
+}
+
+export const VIDEO_SIZE_LIMIT = 256 * 1024
+export const STATIC_SIZE_LIMIT = 512 * 1024
+
 // Encode a video clip to VP9 WebM using WebCodecs VideoEncoder + webm-muxer.
-//
-// Why WebCodecs instead of FFmpeg WASM:
-//   libvpx-vp9 in every tested ffmpeg.wasm build crashes with
-//   "RuntimeError: index out of bounds" during encoding.
-//
-// Why webm-muxer instead of plain MediaRecorder:
-//   MediaRecorder emits live WebM (no Duration/SeekHead) → STICKER_VIDEO_NOWEBM.
-//   Firefox MediaRecorder also silently falls back to VP8 → same error.
-//   webm-muxer produces a fully seekable, standards-compliant WebM container.
-//
-// Requires Chrome 94+ or Edge 94+ (VideoEncoder API).
+// Retries up to 3 times with a reduced bitrate if the output exceeds the 256 KB limit.
 export async function transcodeVideo(
   file: File | Blob,
   crop: CropParams,
@@ -83,32 +154,6 @@ export async function transcodeVideo(
   const w = roundToEven(crop.w)
   const h = roundToEven(crop.h)
   const { outW, outH } = outputDims(w, h)
-
-  const target = new ArrayBufferTarget()
-  const muxer = new Muxer({
-    target,
-    video: { codec: 'V_VP9', width: outW, height: outH, frameRate: 30 },
-    firstTimestampBehavior: 'offset',
-  })
-
-  let encoderError: Error | null = null
-  const encoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (e) => { encoderError = toError(e) },
-  })
-
-  // Target 75% of 256 KB so there is headroom for container overhead.
-  // CBR enforces the rate as a hard constraint rather than a target, preventing
-  // VBR overshoot (20–40% typical) from pushing complex scenes over 256 KB.
-  const bitrate = Math.min(2_000_000, Math.floor(256 * 1024 * 8 * 0.75 / trimDuration))
-  encoder.configure({
-    codec: 'vp09.00.41.08', // VP9 profile 0, level 4.1, 8-bit
-    width: outW,
-    height: outH,
-    bitrate,
-    bitrateMode: 'constant',
-    framerate: 30,
-  })
 
   const canvas = document.createElement('canvas')
   canvas.width = outW
@@ -126,56 +171,23 @@ export async function transcodeVideo(
       v.addEventListener('error', () => reject(new Error('Failed to load video')), { once: true })
     })
 
-    await new Promise<void>((resolve) => {
-      video.addEventListener('seeked', () => resolve(), { once: true })
-      video.currentTime = trimStart
-    })
+    // Target 75% of the 256 KB budget with CBR to prevent VBR overshoot.
+    let bitrate = Math.min(2_000_000, Math.floor(VIDEO_SIZE_LIMIT * 8 * 0.75 / trimDuration))
+    let blob!: Blob
 
-    const deadline = trimStart + trimDuration
-    let frameCount = 0
-
-    // Play video and encode at 30 fps output.
-    // RAF fires at ≤60 fps; we only encode when video.currentTime has
-    // advanced past the next target frame position.
-    await new Promise<void>((resolve, reject) => {
-      let rafId: number
-
-      function draw() {
-        if (encoderError) { cancelAnimationFrame(rafId); reject(encoderError); return }
-
-        if (video.currentTime >= deadline || video.ended) {
-          cancelAnimationFrame(rafId)
-          video.pause()
-          resolve()
-          return
-        }
-
-        const nextFrameTime = trimStart + frameCount / 30
-        if (video.currentTime >= nextFrameTime) {
-          ctx.drawImage(video, crop.x, crop.y, w, h, 0, 0, outW, outH)
-          const frame = new VideoFrame(canvas, {
-            timestamp: Math.round(frameCount * (1_000_000 / 30)),
-            duration: Math.round(1_000_000 / 30),
-          })
-          encoder.encode(frame, { keyFrame: frameCount % 30 === 0 })
-          frame.close()
-          frameCount++
-        }
-
-        rafId = requestAnimationFrame(draw)
+    for (let attempt = 0; attempt < 4; attempt++) {
+      blob = await encodeFrames(video, canvas, ctx, crop, outW, outH, trimStart, trimDuration, bitrate)
+      if (blob.size <= VIDEO_SIZE_LIMIT) break
+      if (attempt < 3) {
+        // First retry: scale bitrate by the overshoot ratio with a safety margin.
+        // Subsequent retries: cut by 40% each time.
+        bitrate = attempt === 0
+          ? Math.floor(bitrate * (VIDEO_SIZE_LIMIT / blob.size) * 0.85)
+          : Math.floor(bitrate * 0.6)
       }
+    }
 
-      video.play()
-        .then(() => { rafId = requestAnimationFrame(draw) })
-        .catch(reject)
-    })
-
-    if (encoderError) throw encoderError
-    await encoder.flush()
-    encoder.close()
-    muxer.finalize()
-
-    return new Blob([target.buffer], { type: 'video/webm' })
+    return blob
   } finally {
     URL.revokeObjectURL(url)
   }
