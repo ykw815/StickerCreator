@@ -68,6 +68,10 @@ export function SettingsTab() {
           value={token}
           onChange={e => handleTokenChange(e.target.value)}
         />
+        <p className="text-xs text-muted-foreground">
+          Create a bot and get the token from{' '}
+          <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">@BotFather</a>.
+        </p>
       </div>
 
       <div className="space-y-2">
@@ -78,6 +82,10 @@ export function SettingsTab() {
           value={userId}
           onChange={e => handleUserIdChange(e.target.value)}
         />
+        <p className="text-xs text-muted-foreground">
+          Find your numeric ID by messaging{' '}
+          <a href="https://t.me/userinfobot" target="_blank" rel="noopener noreferrer" className="underline hover:text-foreground">@userinfobot</a>.
+        </p>
       </div>
 
       <div className="flex items-center gap-3">
