@@ -17,9 +17,8 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <div className="mx-auto max-w-2xl px-4 py-6">
-        <h1 className="mb-6 text-xl font-bold tracking-tight">Sticker Creator</h1>
+    <div className="min-h-screen bg-background flex flex-col">
+      <div className="mx-auto w-full max-w-2xl px-4 py-6 flex-1">
         <Tabs value={activeTab} onValueChange={v => setActiveTab(v as Tab)}>
           <TabsList className="grid w-full grid-cols-3 mb-6">
             <TabsTrigger value="create" className="flex items-center gap-1.5 text-xs sm:text-sm">
@@ -57,6 +56,11 @@ export default function App() {
           </TabsContent>
         </Tabs>
       </div>
+
+      <footer className="mx-auto w-full max-w-2xl px-4 py-3 flex items-center justify-between">
+        <span className="text-sm font-semibold tracking-tight">Sticker Creator</span>
+        <span className="text-xs text-muted-foreground">by YKW-Welkin (2026)</span>
+      </footer>
     </div>
   )
 }
