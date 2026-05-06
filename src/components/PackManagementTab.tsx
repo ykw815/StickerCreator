@@ -7,7 +7,7 @@ import { CredentialsGuard } from './CredentialsGuard'
 import { getPacks, addPack, removePack, updatePackTitle, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
 import {
   getMe, getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
-  setStickerSetTitle, setStickerEmojiList, getFileURL
+  setStickerSetTitle, setStickerEmojiList, getFileURL,
 } from '@/lib/telegram'
 import { createPackWithPlaceholder, PLACEHOLDER_EMOJI } from '@/lib/placeholder'
 import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
@@ -22,32 +22,18 @@ interface Props {
 
 /* ── Sticker thumbnail ── */
 function StickerThumb({ sticker, token }: { sticker: TelegramSticker; token: string }) {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
-    let objectUrl = ''
-    async function load() {
-      try {
-        const fileUrl = await getFileURL(token, sticker.file_id)
-        const res = await fetch(fileUrl)
-        const blob = await res.blob()
-        if (cancelled) return
-        objectUrl = URL.createObjectURL(blob)
-        setBlobUrl(objectUrl)
-      } catch {}
-    }
-    void load()
-    return () => {
-      cancelled = true
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
-    }
+    getFileURL(token, sticker.file_id).then(u => { if (!cancelled) setUrl(u) }).catch(() => {})
+    return () => { cancelled = true }
   }, [token, sticker.file_id])
 
-  if (!blobUrl) return <div className="h-16 w-16 rounded bg-muted animate-pulse" />
+  if (!url) return <div className="h-16 w-16 rounded bg-muted animate-pulse" />
   if (sticker.is_video) {
-    return <video src={blobUrl} className="h-16 w-16 rounded object-contain bg-black" autoPlay muted loop playsInline />
+    return <video src={url} className="h-16 w-16 rounded object-contain bg-black" autoPlay muted loop playsInline />
   }
-  return <img src={blobUrl} className="h-16 w-16 rounded object-contain bg-muted" alt={sticker.emoji ?? ''} />
+  return <img src={url} className="h-16 w-16 rounded object-contain bg-muted" alt={sticker.emoji ?? ''} />
 }
 
 /* ── Pack editor ── */
