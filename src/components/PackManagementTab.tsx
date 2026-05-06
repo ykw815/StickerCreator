@@ -9,7 +9,7 @@ import {
   getMe, getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
   setStickerSetTitle, setStickerEmojiList, getFileURL
 } from '@/lib/telegram'
-import { createPackWithPlaceholder } from '@/lib/placeholder'
+import { createPackWithPlaceholder, detectPlaceholderFileUniqueId } from '@/lib/placeholder'
 import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen, ExternalLink } from 'lucide-react'
@@ -383,7 +383,11 @@ function ImportPackForm({ onImported, onCancel, token }: { onImported: (pack: Pa
       const set = await getStickerSet(token, fullName)
       const type: StickerType = set.is_video ? 'video' : 'static'
       const bare = fullName.replace(`_by_${uname}`, '')
-      const pack: Pack = { shortName: bare, title: set.title, type }
+      const first = set.stickers[0]
+      const placeholderFileUniqueId = first
+        ? await detectPlaceholderFileUniqueId(token, first.file_id, first.file_unique_id, type)
+        : undefined
+      const pack: Pack = { shortName: bare, title: set.title, type, placeholderFileUniqueId }
       addPack(pack)
       onImported(pack)
     } catch (e) {
