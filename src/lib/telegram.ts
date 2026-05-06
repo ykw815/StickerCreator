@@ -42,7 +42,7 @@ export async function createNewStickerSet(
   fd.append('name', name)
   fd.append('title', title)
   fd.append('sticker_type', 'regular')
-  fd.append('stickers', JSON.stringify([{ sticker: 'attach://sticker_file', format, emoji_list: [...emoji] }]))
+  fd.append('stickers', JSON.stringify([{ sticker: 'attach://sticker_file', format, emoji_list: [emoji] }]))
   fd.append('sticker_file', stickerBlob, format === 'video' ? 'sticker.webm' : 'sticker.png')
   await call<boolean>(token, 'createNewStickerSet', fd)
 }
@@ -58,7 +58,7 @@ export async function addStickerToSet(
   const fd = new FormData()
   fd.append('user_id', userId)
   fd.append('name', name)
-  fd.append('sticker', JSON.stringify({ sticker: 'attach://sticker_file', format, emoji_list: [...emoji] }))
+  fd.append('sticker', JSON.stringify({ sticker: 'attach://sticker_file', format, emoji_list: [emoji] }))
   fd.append('sticker_file', stickerBlob, format === 'video' ? 'sticker.webm' : 'sticker.png')
   await call<boolean>(token, 'addStickerToSet', fd)
 }

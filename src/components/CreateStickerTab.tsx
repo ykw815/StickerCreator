@@ -7,7 +7,7 @@ import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT } from '@/lib/transcode'
 import { addStickerToSet, getMe } from '@/lib/telegram'
-import { createPackWithPlaceholder, movePlaceholderToLast } from '@/lib/placeholder'
+import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import type { CropParams, StickerType } from '@/types'
 import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
@@ -158,6 +158,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
 
   async function handlePublish() {
     if (!processedBlob) return
+    if (isPlaceholderEmoji(emoji)) { setError('That emoji is reserved — please choose another.'); return }
     setError('')
     setStep('publishing')
     try {
