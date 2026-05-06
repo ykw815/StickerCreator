@@ -4,6 +4,8 @@ import { getBotUsername, setBotUsername } from './storage'
 import type { StickerType } from '@/types'
 
 export const PLACEHOLDER_EMOJI = '👉🖼🛠🆒'
+// Telegram returns only the first emoji in the sticker.emoji field
+export const PLACEHOLDER_EMOJI_FIRST = [...PLACEHOLDER_EMOJI][0]!
 
 export async function movePlaceholderToLast(
   token: string,
