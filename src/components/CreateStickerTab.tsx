@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +11,10 @@ import { createPackWithPlaceholder, movePlaceholderToLast } from '@/lib/placehol
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import type { CropParams, StickerType } from '@/types'
 import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+
+function isVideoMime(file: File | Blob) {
+  return file.type.startsWith('video/') || file.type === 'image/gif'
+}
 
 type Step = 'source' | 'edit' | 'processing' | 'review' | 'publishing'
 
@@ -51,21 +55,42 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const [recording, setRecording] = useState(false)
   const [recordingSeconds, setRecordingSeconds] = useState(0)
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [isDragOver, setIsDragOver] = useState(false)
 
-  function isVideoMime(file: File | Blob) {
-    const type = file.type
-    return type.startsWith('video/') || type === 'image/gif'
-  }
-
-  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    if (!f) return
-    const isVid = isVideoMime(f)
-    setStickerType(isVid ? 'video' : 'static')
+  const handleFile = useCallback((f: File | Blob) => {
+    setStickerType(isVideoMime(f) ? 'video' : 'static')
     setSourceFile(f)
     setCropParams(null)
     setError('')
     setStep('edit')
+  }, [])
+
+  useEffect(() => {
+    if (step !== 'source') return
+    function onPaste(e: ClipboardEvent) {
+      const items = e.clipboardData?.items
+      if (!items) return
+      for (const item of Array.from(items)) {
+        if (item.kind === 'file' && item.type.startsWith('image/')) {
+          const f = item.getAsFile()
+          if (f) { handleFile(f); break }
+        }
+      }
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [step, handleFile])
+
+  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (f) handleFile(f)
+  }
+
+  function handleDrop(e: React.DragEvent) {
+    e.preventDefault()
+    setIsDragOver(false)
+    const f = e.dataTransfer.files[0]
+    if (f) handleFile(f)
   }
 
   async function handleScreenCapture() {
@@ -80,12 +105,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         if (recordTimerRef.current) clearInterval(recordTimerRef.current)
         setRecording(false)
         setRecordingSeconds(0)
-        const blob = new Blob(chunksRef.current, { type: 'video/webm' })
-        setStickerType('video')
-        setSourceFile(blob)
-        setCropParams(null)
-        setError('')
-        setStep('edit')
+        handleFile(new Blob(chunksRef.current, { type: 'video/webm' }))
       }
       recorder.start()
       setRecording(true)
@@ -201,7 +221,12 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   /* ── Source selection ── */
   if (step === 'source') {
     return (
-      <div className="space-y-4">
+      <div
+        className={`space-y-4 rounded-lg transition-colors ${isDragOver ? 'ring-2 ring-primary ring-offset-2 bg-accent/40' : ''}`}
+        onDragOver={e => { e.preventDefault(); setIsDragOver(true) }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragOver(false) }}
+        onDrop={handleDrop}
+      >
         {recording ? (
           <div className="flex flex-col items-center gap-4 rounded-lg border p-6 text-center">
             <div className="flex items-center gap-2 text-red-500 font-medium">
@@ -211,24 +236,27 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
             <Button variant="destructive" onClick={handleStopRecording}>Stop Recording</Button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Upload className="h-8 w-8 text-muted-foreground" />
-              <span className="text-sm font-medium">Upload File</span>
-              <span className="text-xs text-muted-foreground">Image or video</span>
-            </button>
-            <button
-              className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
-              onClick={handleScreenCapture}
-            >
-              <Monitor className="h-8 w-8 text-muted-foreground" />
-              <span className="text-sm font-medium">Screen Capture</span>
-              <span className="text-xs text-muted-foreground">Max 60 seconds</span>
-            </button>
-          </div>
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload className="h-8 w-8 text-muted-foreground" />
+                <span className="text-sm font-medium">Upload File</span>
+                <span className="text-xs text-muted-foreground">Image or video</span>
+              </button>
+              <button
+                className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
+                onClick={handleScreenCapture}
+              >
+                <Monitor className="h-8 w-8 text-muted-foreground" />
+                <span className="text-sm font-medium">Screen Capture</span>
+                <span className="text-xs text-muted-foreground">Max 60 seconds</span>
+              </button>
+            </div>
+            <p className="text-center text-xs text-muted-foreground">or drag & drop / paste (Ctrl+V) an image</p>
+          </>
         )}
         <input ref={fileInputRef} type="file" accept="image/*,video/*" className="hidden" onChange={handleFileUpload} />
         {error && (
