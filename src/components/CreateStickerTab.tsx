@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label'
 import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
-import { transcodeStatic, transcodeVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
+import { transcodeStatic, transcodeVideo, convertGifToVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
 import { addStickerToSet, getMe } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
@@ -16,7 +16,7 @@ function isVideoMime(file: File | Blob) {
   return file.type.startsWith('video/') || file.type === 'image/gif'
 }
 
-type Step = 'source' | 'edit' | 'processing' | 'review' | 'publishing'
+type Step = 'source' | 'converting' | 'edit' | 'processing' | 'review' | 'publishing'
 
 interface Props {
   onPublishSuccess: (packShortName: string) => void
@@ -61,11 +61,24 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const [isDragOver, setIsDragOver] = useState(false)
   const [transcodeAttempt, setTranscodeAttempt] = useState(0)
 
-  const handleFile = useCallback((f: File | Blob) => {
-    setStickerType(isVideoMime(f) ? 'video' : 'static')
-    setSourceFile(f)
+  const handleFile = useCallback(async (f: File | Blob) => {
     setCropParams(null)
     setError('')
+    if (f.type === 'image/gif') {
+      setStep('converting')
+      try {
+        const webm = await convertGifToVideo(f)
+        setStickerType('video')
+        setSourceFile(webm)
+        setStep('edit')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'GIF conversion failed')
+        setStep('source')
+      }
+      return
+    }
+    setStickerType(isVideoMime(f) ? 'video' : 'static')
+    setSourceFile(f)
     setStep('edit')
   }, [])
 
@@ -289,8 +302,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         {sourceFile && (
           <CropEditor
             file={sourceFile}
-            isVideo={stickerType === 'video' && sourceFile?.type !== 'image/gif'}
-            isGif={sourceFile?.type === 'image/gif'}
+            isVideo={stickerType === 'video'}
             initialCrop={cropParams ?? undefined}
             initialTrim={stickerType === 'video' ? { start: trimStart, duration: trimDuration, speed: trimSpeed } : undefined}
             onCropChange={setCropParams}
@@ -301,6 +313,16 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         <Button onClick={handleTranscode} disabled={!cropParams} className="w-full">
           Process and preview
         </Button>
+      </div>
+    )
+  }
+
+  /* ── Converting GIF ── */
+  if (step === 'converting') {
+    return (
+      <div className="flex flex-col items-center gap-4 py-12">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+        <p className="text-sm text-muted-foreground">Converting GIF…</p>
       </div>
     )
   }

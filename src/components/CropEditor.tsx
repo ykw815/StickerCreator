@@ -115,14 +115,13 @@ const CURSORS: Record<DragAction, string> = {
 interface Props {
   file: File | Blob
   isVideo: boolean
-  isGif?: boolean
   onCropChange: (crop: CropParams) => void
   onTrimChange?: (start: number, duration: number, speed: number) => void
   initialCrop?: CropParams
   initialTrim?: { start: number; duration: number; speed: number }
 }
 
-export function CropEditor({ file, isVideo, isGif, onCropChange, onTrimChange, initialCrop, initialTrim }: Props) {
+export function CropEditor({ file, isVideo, onCropChange, onTrimChange, initialCrop, initialTrim }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -158,21 +157,6 @@ export function CropEditor({ file, isVideo, isGif, onCropChange, onTrimChange, i
     const v = videoRef.current
     if (v && isVideo) v.playbackRate = trimSpeed
   }, [trimSpeed, isVideo])
-
-  // GIF: no <video> element, so initialise trim state directly
-  useEffect(() => {
-    if (!isGif) return
-    const speed = initialTrim?.speed ?? 1
-    const start = initialTrim?.start ?? 0
-    const dur = initialTrim?.duration ?? Math.min(3 * speed, 3)
-    setVideoDuration(3600) // large sentinel; GIF loops so start is unbounded
-    setTrimStart(start)
-    setTrimDuration(dur)
-    setTrimSpeed(speed)
-    currentTrimRef.current = { start, duration: dur, speed }
-    onTrimChange?.(start, dur, speed)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isGif])
 
   useEffect(() => {
     const el = containerRef.current
@@ -491,10 +475,10 @@ export function CropEditor({ file, isVideo, isGif, onCropChange, onTrimChange, i
       </div>
 
       {/* Video trim timeline */}
-      {(isVideo || isGif) && videoDuration > 0 && (
+      {isVideo && videoDuration > 0 && (
         <div className="space-y-2">
-          {/* Filmstrip + draggable selection box (video only — GIF has no seekable video element) */}
-          {isVideo && <div
+          {/* Filmstrip + draggable selection box */}
+          <div
             ref={trimlineRef}
             className="relative h-14 rounded overflow-hidden select-none touch-none"
             onPointerMove={handleTrimPointerMove}
@@ -538,7 +522,7 @@ export function CropEditor({ file, isVideo, isGif, onCropChange, onTrimChange, i
               className="absolute inset-y-0 w-0.5 bg-white/80 pointer-events-none z-10"
               style={{ left: `${(playheadTime / videoDuration) * 100}%` }}
             />
-          </div>}
+          </div>
 
           {/* Numeric inputs */}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
