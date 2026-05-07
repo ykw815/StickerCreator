@@ -1,4 +1,5 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
+import { Loader2 } from 'lucide-react'
 import type { CropParams } from '@/types'
 
 interface DisplayRect { x: number; y: number; w: number; h: number }
@@ -122,8 +123,16 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
   const [videoDuration, setVideoDuration] = useState(0)
   const [trimStart, setTrimStart] = useState(0)
   const [trimDuration, setTrimDuration] = useState(3)
+  const [frames, setFrames] = useState<string[]>([])
+  const [framesLoading, setFramesLoading] = useState(false)
+  const [playheadTime, setPlayheadTime] = useState(0)
 
   const dragRef = useRef<DragState | null>(null)
+  const trimlineRef = useRef<HTMLDivElement>(null)
+  const trimDragRef = useRef<{ startX: number; origStart: number } | null>(null)
+  const currentTrimRef = useRef({ start: 0, duration: 3 })
+  const extractGenRef = useRef(0)
+
   useEffect(() => {
     const u = URL.createObjectURL(file)
     setUrl(u)
@@ -143,7 +152,6 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
 
   const initCropBox = useCallback((ms: { w: number; h: number }, cs: { w: number; h: number }) => {
     const dr = getContainRect(cs.w, cs.h, ms.w, ms.h)
-    // Default: full display area
     const box: CropBox = { x: dr.x, y: dr.y, w: dr.w, h: dr.h }
     setCropBox(box)
     onCropChange(toCropParams(box, dr, ms.w))
@@ -154,6 +162,37 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
       initCropBox(mediaSize, containerSize)
     }
   }, [mediaSize, containerSize, cropBox, initCropBox])
+
+  async function extractFrames(video: HTMLVideoElement) {
+    const gen = ++extractGenRef.current
+    setFramesLoading(true)
+    setFrames([])
+    const count = 10
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')!
+    const h = 56
+    const w = video.videoWidth > 0 ? Math.round(h * video.videoWidth / video.videoHeight) : h
+    canvas.width = w
+    canvas.height = h
+    const result: string[] = []
+
+    for (let i = 0; i < count; i++) {
+      if (extractGenRef.current !== gen) return
+      const t = (i / (count - 1)) * video.duration * 0.999
+      video.currentTime = t
+      await new Promise<void>(res => {
+        video.addEventListener('seeked', () => res(), { once: true })
+      })
+      if (extractGenRef.current !== gen) return
+      ctx.drawImage(video, 0, 0, w, h)
+      result.push(canvas.toDataURL('image/jpeg', 0.6))
+    }
+
+    setFrames(result)
+    setFramesLoading(false)
+    video.currentTime = currentTrimRef.current.start
+    void video.play()
+  }
 
   function handleImageLoad() {
     const img = imgRef.current!
@@ -172,14 +211,17 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     const dur = Math.min(3, v.duration)
     setTrimStart(0)
     setTrimDuration(dur)
+    currentTrimRef.current = { start: 0, duration: dur }
     v.currentTime = 0
     if (containerSize) initCropBox(ms, containerSize)
     if (onTrimChange) onTrimChange(0, dur)
+    void extractFrames(v)
   }
 
   function handleTimeUpdate() {
     const v = videoRef.current
     if (!v) return
+    setPlayheadTime(v.currentTime)
     if (v.currentTime >= trimStart + trimDuration) {
       v.currentTime = trimStart
     }
@@ -256,23 +298,61 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     notifyCrop(newBox)
   }
 
-  function handleTrimStartChange(v: number) {
-    const maxDur = Math.min(3, videoDuration - v)
-    const dur = Math.min(trimDuration, maxDur)
-    setTrimStart(v)
-    setTrimDuration(dur)
-    if (videoRef.current) {
-      videoRef.current.currentTime = v
-      void videoRef.current.play()
-    }
-    if (onTrimChange) onTrimChange(v, dur)
+  // ── Trim box drag ──
+
+  function applyTrim(newStart: number, newDur: number) {
+    currentTrimRef.current = { start: newStart, duration: newDur }
+    setTrimStart(newStart)
+    setTrimDuration(newDur)
+    if (onTrimChange) onTrimChange(newStart, newDur)
   }
 
-  function handleTrimDurationChange(v: number) {
-    const maxDur = Math.min(3, videoDuration - trimStart)
-    const dur = Math.max(0.1, Math.min(v, maxDur))
-    setTrimDuration(dur)
-    if (onTrimChange) onTrimChange(trimStart, dur)
+  function handleTrimBoxPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    e.stopPropagation()
+    const timeline = trimlineRef.current
+    if (timeline) timeline.setPointerCapture(e.pointerId)
+    videoRef.current?.pause()
+    trimDragRef.current = { startX: e.clientX, origStart: currentTrimRef.current.start }
+  }
+
+  function handleTrimPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (!trimDragRef.current) return
+    const timeline = trimlineRef.current
+    if (!timeline) return
+    const rect = timeline.getBoundingClientRect()
+    const dTime = ((e.clientX - trimDragRef.current.startX) / rect.width) * videoDuration
+    const dur = currentTrimRef.current.duration
+    const newStart = Math.max(0, Math.min(videoDuration - dur, trimDragRef.current.origStart + dTime))
+    currentTrimRef.current = { start: newStart, duration: dur }
+    setTrimStart(newStart)
+    if (videoRef.current) videoRef.current.currentTime = newStart
+    if (onTrimChange) onTrimChange(newStart, dur)
+  }
+
+  function handleTrimPointerUp() {
+    if (!trimDragRef.current) return
+    trimDragRef.current = null
+    if (videoRef.current) void videoRef.current.play()
+  }
+
+  function handleStartInput(val: string) {
+    const v = parseFloat(val)
+    if (isNaN(v)) return
+    const dur = currentTrimRef.current.duration
+    const newStart = Math.max(0, Math.min(videoDuration - dur, v))
+    applyTrim(newStart, dur)
+    if (videoRef.current) {
+      videoRef.current.currentTime = newStart
+      void videoRef.current.play()
+    }
+  }
+
+  function handleDurationInput(val: string) {
+    const v = parseFloat(val)
+    if (isNaN(v)) return
+    const start = currentTrimRef.current.start
+    const newDur = Math.max(0.1, Math.min(3, videoDuration - start, v))
+    applyTrim(start, newDur)
   }
 
   return (
@@ -340,36 +420,84 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
         )}
       </div>
 
-      <p className="text-xs text-muted-foreground text-right">Click crop area · Arrow keys to nudge · Shift+Arrow ×10</p>
-
-      {/* Trim sliders for video */}
+      {/* Video trim timeline */}
       {isVideo && videoDuration > 0 && (
-        <div className="space-y-2 text-sm">
-          <div className="flex items-center gap-2">
-            <span className="w-14 text-muted-foreground">Start</span>
-            <input
-              type="range"
-              min={0}
-              max={parseFloat((Math.max(0, videoDuration - 0.1)).toFixed(1))}
-              step={0.1}
-              value={trimStart}
-              onChange={e => handleTrimStartChange(parseFloat(e.target.value))}
-              className="flex-1 accent-primary"
+        <div className="space-y-2">
+          {/* Filmstrip + draggable selection box */}
+          <div
+            ref={trimlineRef}
+            className="relative h-14 rounded overflow-hidden select-none touch-none"
+            onPointerMove={handleTrimPointerMove}
+            onPointerUp={handleTrimPointerUp}
+            onPointerLeave={handleTrimPointerUp}
+          >
+            {/* Filmstrip */}
+            <div className="absolute inset-0 flex bg-muted">
+              {framesLoading && frames.length === 0 && (
+                <div className="absolute inset-0 flex items-center justify-center">
+                  <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                </div>
+              )}
+              {frames.map((src, i) => (
+                <img key={i} src={src} className="h-full object-cover flex-1 min-w-0" draggable={false} alt="" />
+              ))}
+            </div>
+
+            {/* Dimmed areas outside selection */}
+            <div
+              className="absolute inset-y-0 left-0 bg-black/60 pointer-events-none"
+              style={{ width: `${(trimStart / videoDuration) * 100}%` }}
             />
-            <span className="w-12 text-right tabular-nums">{trimStart.toFixed(1)}s</span>
+            <div
+              className="absolute inset-y-0 right-0 bg-black/60 pointer-events-none"
+              style={{ width: `${Math.max(0, (videoDuration - trimStart - trimDuration) / videoDuration) * 100}%` }}
+            />
+
+            {/* Draggable selection box */}
+            <div
+              className="absolute inset-y-0 border-2 border-teal-400 cursor-grab active:cursor-grabbing"
+              style={{
+                left: `${(trimStart / videoDuration) * 100}%`,
+                width: `${(trimDuration / videoDuration) * 100}%`,
+              }}
+              onPointerDown={handleTrimBoxPointerDown}
+            />
+
+            {/* Playhead */}
+            <div
+              className="absolute inset-y-0 w-0.5 bg-white/80 pointer-events-none z-10"
+              style={{ left: `${(playheadTime / videoDuration) * 100}%` }}
+            />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="w-14 text-muted-foreground">Length</span>
-            <input
-              type="range"
-              min={0.1}
-              max={parseFloat((Math.min(3, videoDuration - trimStart)).toFixed(1))}
-              step={0.1}
-              value={trimDuration}
-              onChange={e => handleTrimDurationChange(parseFloat(e.target.value))}
-              className="flex-1 accent-primary"
-            />
-            <span className="w-12 text-right tabular-nums">{trimDuration.toFixed(1)}s</span>
+
+          {/* Numeric inputs */}
+          <div className="flex items-center gap-3 text-sm">
+            <label className="flex items-center gap-1.5 text-muted-foreground">
+              Start
+              <input
+                type="number"
+                min={0}
+                max={parseFloat((Math.max(0, videoDuration - trimDuration)).toFixed(1))}
+                step={0.1}
+                value={trimStart.toFixed(1)}
+                onChange={e => handleStartInput(e.target.value)}
+                className="w-20 rounded-md border bg-background px-2 py-1 text-sm text-foreground tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+              s
+            </label>
+            <label className="flex items-center gap-1.5 text-muted-foreground">
+              Length
+              <input
+                type="number"
+                min={0.1}
+                max={parseFloat((Math.min(3, videoDuration - trimStart)).toFixed(1))}
+                step={0.1}
+                value={trimDuration.toFixed(1)}
+                onChange={e => handleDurationInput(e.target.value)}
+                className="w-20 rounded-md border bg-background px-2 py-1 text-sm text-foreground tabular-nums focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+              s
+            </label>
           </div>
         </div>
       )}

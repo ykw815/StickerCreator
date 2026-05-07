@@ -39,8 +39,8 @@ The app is a 4-tab UI (shadcn/ui `Tabs`): Create · Packs · Settings · About. 
 If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directing the user to Tab 3 (Settings). Never silently fail.
 
 ### Tab 1 — Create Sticker
-1. **Source selection:** file upload (`<input type="file">`), screen capture (`getDisplayMedia`), drag-and-drop, or Ctrl+V paste. Auto-stop screen recording at 60 s.
-2. **Editing UI:** crop mask overlay (draggable, resizable via corner handles). Arrow keys nudge the crop box 1 px; Shift+Arrow nudges 10 px. Trim slider (capped at 3.0 s) shown for video only. `video/*` and `image/gif` go through the video pipeline; everything else is static.
+1. **Source selection:** file upload (`<input type="file">`), screen capture (`getDisplayMedia`), drag-and-drop, or Ctrl+V paste. Auto-stop screen recording at 60 s. Screen Capture button is disabled on mobile (button shows "Desktop browsers only" when `getDisplayMedia` is unavailable).
+2. **Editing UI:** crop mask overlay (draggable, resizable via corner handles). Arrow keys nudge the crop box 1 px; Shift+Arrow nudges 10 px. Video trim shown below the crop area as a filmstrip timeline: 10 frames extracted via sequential `video.currentTime` seeks on load; a thin-bordered box (capped at 3 s) is dragged to move the selection window; two number inputs below for precise Start and Length entry. `video/*` and `image/gif` go through the video pipeline; everything else is static.
 3. **Transcoding** (`src/lib/transcode.ts`): fully client-side, no CDN WASM.
    - Static → PNG via Canvas `drawImage` + `toBlob`. Max size 512 KB.
    - Video → WebM VP9 via **WebCodecs `VideoEncoder`** (Chrome 94+ / Edge 94+) + **webm-muxer**. Chrome's VP9 CBR encoder ignores bitrate for complex content; the real size lever is frame count. Retries up to 10 times stepping fps down by 2 each attempt (30 → 12) and bitrate by 25%; if all fail, one final pass at 256 px resolution. UI shows attempt counter from attempt 2. Max size 256 KB.
@@ -56,7 +56,7 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 - **List view:** packs ordered newest-first. Empty state has a CTA to create a pack.
 - **Import:** restores a pack lost from localStorage. Only works for packs created by the current bot+user. Shows explanatory text.
 - **Create new pack:** calls `createPackWithPlaceholder()` immediately — the pack exists in Telegram from creation.
-- **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab.
+- **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab. Delete and grip icons are always visible on touch devices (`@media(hover:none)`). Touch drag-and-drop reorder uses a non-passive `touchmove` listener + `elementFromPoint` to detect target card.
 
 ### Tab 3 — Settings
 - Input fields for Bot Token (required) and Telegram User ID (required), persisted to localStorage.
