@@ -64,6 +64,7 @@ async function encodeFrames(
   trimDuration: number,
   fps: number,
   bitrate: number,
+  speed: number = 1,
 ): Promise<Blob> {
   const srcW = roundToEven(crop.w)
   const srcH = roundToEven(crop.h)
@@ -95,6 +96,9 @@ async function encodeFrames(
     framerate: fps,
   })
 
+  // Playing at `speed` rate means the source deadline is reached in trimDuration/speed real seconds.
+  // Each output frame i maps to source time trimStart + (i/fps)*speed.
+  video.playbackRate = speed
   const deadline = trimStart + trimDuration
   let frameCount = 0
 
@@ -108,7 +112,7 @@ async function encodeFrames(
         resolve()
         return
       }
-      const nextFrameTime = trimStart + frameCount / fps
+      const nextFrameTime = trimStart + (frameCount / fps) * speed
       if (video.currentTime >= nextFrameTime) {
         ctx.drawImage(video, crop.x, crop.y, srcW, srcH, 0, 0, outW, outH)
         const frame = new VideoFrame(canvas, {
@@ -148,6 +152,7 @@ export async function transcodeVideo(
   crop: CropParams,
   trimStart: number,
   trimDuration: number,
+  speed: number = 1,
   onAttempt?: (attempt: number, total: number) => void,
 ): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined') {
@@ -182,10 +187,10 @@ export async function transcodeVideo(
       const fps = INITIAL_FPS - attempt * 2                          // 30 → 12
       const bitrate = Math.floor(INITIAL_BITRATE * Math.pow(0.75, attempt))
       onAttempt?.(attempt + 1, TRANSCODE_TOTAL_ATTEMPTS)
-      blob = await encodeFrames(video, canvas, ctx, crop, outW, outH, trimStart, trimDuration, fps, bitrate)
+      blob = await encodeFrames(video, canvas, ctx, crop, outW, outH, trimStart, trimDuration, fps, bitrate, speed)
       const kb = (blob.size / 1024).toFixed(1)
       const ok = blob.size <= VIDEO_SIZE_LIMIT
-      console.log(`[transcode] attempt ${attempt + 1}/${TRANSCODE_TOTAL_ATTEMPTS}  fps=${fps}  bitrate=${(bitrate / 1000).toFixed(0)} kbps  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  ${ok ? '✓ OK' : '✗ over'}`)
+      console.log(`[transcode] attempt ${attempt + 1}/${TRANSCODE_TOTAL_ATTEMPTS}  fps=${fps}  bitrate=${(bitrate / 1000).toFixed(0)} kbps  speed=${speed}x  outDur=${(trimDuration / speed).toFixed(2)}s  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  ${ok ? '✓ OK' : '✗ over'}`)
       if (ok) return blob
       if (attempt < MAX_RETRIES - 1) {
         console.log(`[transcode] → next: fps=${fps - 2}  bitrate=${(Math.floor(bitrate * 0.75) / 1000).toFixed(0)} kbps`)
@@ -201,10 +206,10 @@ export async function transcodeVideo(
     canvas256.height = outH256
     const ctx256 = canvas256.getContext('2d')!
     onAttempt?.(TRANSCODE_TOTAL_ATTEMPTS, TRANSCODE_TOTAL_ATTEMPTS)
-    blob = await encodeFrames(video, canvas256, ctx256, crop, outW256, outH256, trimStart, trimDuration, finalFps, finalBitrate)
+    blob = await encodeFrames(video, canvas256, ctx256, crop, outW256, outH256, trimStart, trimDuration, finalFps, finalBitrate, speed)
     const kb = (blob.size / 1024).toFixed(1)
     const ok = blob.size <= VIDEO_SIZE_LIMIT
-    console.log(`[transcode] attempt ${TRANSCODE_TOTAL_ATTEMPTS}/${TRANSCODE_TOTAL_ATTEMPTS}  fps=${finalFps}  bitrate=${(finalBitrate / 1000).toFixed(0)} kbps  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  256px fallback  ${ok ? '✓ OK' : '✗ over'}`)
+    console.log(`[transcode] attempt ${TRANSCODE_TOTAL_ATTEMPTS}/${TRANSCODE_TOTAL_ATTEMPTS}  fps=${finalFps}  bitrate=${(finalBitrate / 1000).toFixed(0)} kbps  speed=${speed}x  outDur=${(trimDuration / speed).toFixed(2)}s  size=${kb} KB / ${(VIDEO_SIZE_LIMIT / 1024).toFixed(0)} KB  256px fallback  ${ok ? '✓ OK' : '✗ over'}`)
 
     return blob
   } finally {

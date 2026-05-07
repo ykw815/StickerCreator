@@ -40,6 +40,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const [cropParams, setCropParams] = useState<CropParams | null>(null)
   const [trimStart, setTrimStart] = useState(0)
   const [trimDuration, setTrimDuration] = useState(3)
+  const [trimSpeed, setTrimSpeed] = useState(1)
   const [processedBlob, setProcessedBlob] = useState<Blob | null>(null)
   const [previewUrl, setPreviewUrl] = useState('')
   useEffect(() => {
@@ -137,7 +138,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     try {
       let blob: Blob
       if (stickerType === 'video') {
-        blob = await transcodeVideo(sourceFile, cropParams, trimStart, trimDuration, (n) => setTranscodeAttempt(n))
+        blob = await transcodeVideo(sourceFile, cropParams, trimStart, trimDuration, trimSpeed, (n) => setTranscodeAttempt(n))
       } else {
         blob = await transcodeStatic(sourceFile as File, cropParams)
       }
@@ -219,6 +220,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     setError('')
     setSizeWarning(false)
     setNewPackTitle('')
+    setTrimSpeed(1)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -289,7 +291,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
             file={sourceFile}
             isVideo={stickerType === 'video'}
             onCropChange={setCropParams}
-            onTrimChange={(s, d) => { setTrimStart(s); setTrimDuration(d) }}
+            onTrimChange={(s, d, spd) => { setTrimStart(s); setTrimDuration(d); setTrimSpeed(spd) }}
           />
         )}
         {error && <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" /> {error}</p>}
