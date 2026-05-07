@@ -325,7 +325,8 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange, initialC
     const dr = getDisplayRect()
     if (!dr) return
     const step = e.shiftKey ? 10 : 1
-    let { x, y, w, h } = cropBox
+    const { w, h } = cropBox
+    let { x, y } = cropBox
     if (e.key === 'ArrowLeft')  x = Math.max(dr.x, x - step)
     if (e.key === 'ArrowRight') x = Math.min(dr.x + dr.w - w, x + step)
     if (e.key === 'ArrowUp')    y = Math.max(dr.y, y - step)

@@ -13,7 +13,7 @@ import type { CropParams, StickerType } from '@/types'
 import { Upload, Monitor, ArrowLeft, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
 
 function isVideoMime(file: File | Blob) {
-  return file.type.startsWith('video/') || file.type === 'image/gif'
+  return file.type.startsWith('video/')
 }
 
 type Step = 'source' | 'converting' | 'edit' | 'processing' | 'review' | 'publishing'
