@@ -59,6 +59,8 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
   const [dragPreview, setDragPreview] = useState<TelegramSticker[] | null>(null)
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const handleDragEnterRef = useRef<(toIndex: number) => void>(() => {})
 
   // Placeholder is hidden from UI; its Telegram position may be 0 (legacy) or last (new behaviour)
   const visibleStickers = stickers.filter(s => s.file_unique_id !== pack.placeholderFileUniqueId)
@@ -192,6 +194,31 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
     }
   }
 
+  // Keep ref current so the non-passive touchmove listener can call it without stale closure
+  handleDragEnterRef.current = handleDragEnter
+
+  useEffect(() => {
+    const grid = gridRef.current
+    if (!grid) return
+    function onTouchMove(e: TouchEvent) {
+      if (!dragUid.current) return
+      e.preventDefault()
+      const touch = e.changedTouches[0]
+      if (!touch) return
+      const el = document.elementFromPoint(touch.clientX, touch.clientY)
+      const card = el?.closest('[data-drag-uid]') as HTMLElement | null
+      if (!card) return
+      const cardUid = card.dataset.dragUid
+      if (!cardUid) return
+      const preview = dragPreviewRef.current
+      if (!preview) return
+      const idx = preview.findIndex(s => s.file_unique_id === cardUid)
+      if (idx !== -1) handleDragEnterRef.current(idx)
+    }
+    grid.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => grid.removeEventListener('touchmove', onTouchMove)
+  }, [])
+
   function handleRemovePack() {
     removePack(pack.shortName)
     onPackDeleted(pack.shortName)
@@ -275,28 +302,34 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
           {visibleStickers.length > 1 && (
             <p className="text-xs text-muted-foreground text-right">Drag to reorder</p>
           )}
-          <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
+          <div ref={gridRef} className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
             {(dragPreview ?? visibleStickers).map((s, i) => (
               <div
                 key={s.file_unique_id}
+                data-drag-uid={s.file_unique_id}
                 draggable
                 onDragStart={() => handleDragStart(s.file_unique_id)}
                 onDragEnter={() => handleDragEnter(i)}
                 onDragEnd={handleDragEnd}
                 onDragOver={e => e.preventDefault()}
-                className="relative group aspect-square rounded-lg border overflow-hidden bg-muted cursor-grab active:cursor-grabbing hover:border-primary transition-colors"
+                onTouchStart={e => {
+                  if ((e.target as HTMLElement).closest('button, input')) return
+                  handleDragStart(s.file_unique_id)
+                }}
+                onTouchEnd={() => { if (dragUid.current) void handleDragEnd() }}
+                className="relative group aspect-square rounded-lg border overflow-hidden bg-muted cursor-grab active:cursor-grabbing hover:border-primary transition-colors touch-none"
               >
                 <StickerThumb sticker={s} token={token} />
 
-                {/* Grip — top-left on hover */}
-                <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-white drop-shadow opacity-0 group-hover:opacity-100" />
+                {/* Grip — top-left on hover, always on touch */}
+                <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-white drop-shadow opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100" />
 
-                {/* Delete — top-right on hover */}
+                {/* Delete — top-right on hover, always on touch */}
                 {busyFileId === s.file_id ? (
                   <Loader2 className="absolute top-1 right-1 h-3.5 w-3.5 animate-spin text-white drop-shadow" />
                 ) : (
                   <button
-                    className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 text-destructive drop-shadow"
+                    className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 text-destructive drop-shadow"
                     onClick={() => handleDeleteSticker(s.file_id)}
                     title="Delete sticker"
                   >

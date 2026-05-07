@@ -28,6 +28,8 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const userId = getUserId()
   const hasCredentials = Boolean(token && userId)
 
+  const supportsScreenCapture = typeof navigator.mediaDevices?.getDisplayMedia === 'function'
+
   const fileInputRef = useRef<HTMLInputElement>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
   const chunksRef = useRef<Blob[]>([])
@@ -251,12 +253,15 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
                 <span className="text-xs text-muted-foreground">Image or video</span>
               </button>
               <button
-                className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 hover:border-primary hover:bg-accent transition-colors"
-                onClick={handleScreenCapture}
+                className={`flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 transition-colors ${supportsScreenCapture ? 'hover:border-primary hover:bg-accent' : 'opacity-50 cursor-not-allowed'}`}
+                onClick={supportsScreenCapture ? handleScreenCapture : undefined}
+                disabled={!supportsScreenCapture}
               >
                 <Monitor className="h-8 w-8 text-muted-foreground" />
                 <span className="text-sm font-medium">Screen Capture</span>
-                <span className="text-xs text-muted-foreground">Max 60 seconds</span>
+                <span className="text-xs text-muted-foreground">
+                  {supportsScreenCapture ? 'Max 60 seconds' : 'Desktop browsers only'}
+                </span>
               </button>
             </div>
             <p className="text-center text-xs text-muted-foreground">or drag & drop / paste (Ctrl+V) an image</p>
