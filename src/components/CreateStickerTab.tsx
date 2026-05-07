@@ -329,16 +329,13 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
 
   /* ── Processing ── */
   if (step === 'processing') {
-    const isFinalAttempt = transcodeAttempt === TRANSCODE_TOTAL_ATTEMPTS
     return (
       <div className="flex flex-col items-center gap-4 py-12">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
         <p className="text-sm text-muted-foreground">Transcoding…</p>
         {transcodeAttempt > 1 && (
           <p className="text-xs text-muted-foreground">
-            {isFinalAttempt
-              ? `Final attempt at reduced resolution…`
-              : `Attempt ${transcodeAttempt} / ${TRANSCODE_TOTAL_ATTEMPTS}`}
+            Attempt {transcodeAttempt} / {TRANSCODE_TOTAL_ATTEMPTS}
           </p>
         )}
       </div>
