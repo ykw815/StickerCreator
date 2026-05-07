@@ -140,6 +140,12 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     return () => { URL.revokeObjectURL(u) }
   }, [file])
 
+  // Keep the preview video playing at the selected speed
+  useEffect(() => {
+    const v = videoRef.current
+    if (v && isVideo) v.playbackRate = trimSpeed
+  }, [trimSpeed, isVideo])
+
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
@@ -192,6 +198,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     setFrames(result)
     setFramesLoading(false)
     video.currentTime = currentTrimRef.current.start
+    video.playbackRate = currentTrimRef.current.speed
     void video.play()
   }
 
@@ -233,6 +240,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     const v = videoRef.current
     if (!v) return
     v.currentTime = trimStart
+    v.playbackRate = currentTrimRef.current.speed
     void v.play()
   }
 
@@ -336,7 +344,10 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
   function handleTrimPointerUp() {
     if (!trimDragRef.current) return
     trimDragRef.current = null
-    if (videoRef.current) void videoRef.current.play()
+    if (videoRef.current) {
+      videoRef.current.playbackRate = currentTrimRef.current.speed
+      void videoRef.current.play()
+    }
   }
 
   function handleStartInput(val: string) {
@@ -347,6 +358,7 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     applyTrim(newStart, dur)
     if (videoRef.current) {
       videoRef.current.currentTime = newStart
+      videoRef.current.playbackRate = currentTrimRef.current.speed
       void videoRef.current.play()
     }
   }
