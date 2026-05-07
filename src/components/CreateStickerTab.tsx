@@ -290,6 +290,8 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
           <CropEditor
             file={sourceFile}
             isVideo={stickerType === 'video'}
+            initialCrop={cropParams ?? undefined}
+            initialTrim={stickerType === 'video' ? { start: trimStart, duration: trimDuration, speed: trimSpeed } : undefined}
             onCropChange={setCropParams}
             onTrimChange={(s, d, spd) => { setTrimStart(s); setTrimDuration(d); setTrimSpeed(spd) }}
           />

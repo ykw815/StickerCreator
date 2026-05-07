@@ -38,6 +38,16 @@ function toCropParams(box: CropBox, display: DisplayRect, mw: number): CropParam
   }
 }
 
+function fromCropParams(crop: CropParams, display: DisplayRect, mw: number): CropBox {
+  const scale = display.w / mw
+  return {
+    x: crop.x * scale + display.x,
+    y: crop.y * scale + display.y,
+    w: crop.w * scale,
+    h: crop.h * scale,
+  }
+}
+
 function hitTest(px: number, py: number, box: CropBox): DragAction | null {
   const { x, y, w, h } = box
   if (px <= x + HANDLE_HIT && py <= y + HANDLE_HIT) return 'resize-nw'
@@ -107,9 +117,11 @@ interface Props {
   isVideo: boolean
   onCropChange: (crop: CropParams) => void
   onTrimChange?: (start: number, duration: number, speed: number) => void
+  initialCrop?: CropParams
+  initialTrim?: { start: number; duration: number; speed: number }
 }
 
-export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props) {
+export function CropEditor({ file, isVideo, onCropChange, onTrimChange, initialCrop, initialTrim }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const imgRef = useRef<HTMLImageElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -159,10 +171,21 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
 
   const initCropBox = useCallback((ms: { w: number; h: number }, cs: { w: number; h: number }) => {
     const dr = getContainRect(cs.w, cs.h, ms.w, ms.h)
-    const box: CropBox = { x: dr.x, y: dr.y, w: dr.w, h: dr.h }
+    let box: CropBox
+    if (initialCrop) {
+      const raw = fromCropParams(initialCrop, dr, ms.w)
+      // Clamp into the display area
+      const w = Math.max(MIN_DIM, Math.min(raw.w, dr.w))
+      const h = Math.max(MIN_DIM, Math.min(raw.h, dr.h))
+      const x = Math.max(dr.x, Math.min(raw.x, dr.x + dr.w - w))
+      const y = Math.max(dr.y, Math.min(raw.y, dr.y + dr.h - h))
+      box = { x, y, w, h }
+    } else {
+      box = { x: dr.x, y: dr.y, w: dr.w, h: dr.h }
+    }
     setCropBox(box)
     onCropChange(toCropParams(box, dr, ms.w))
-  }, [onCropChange])
+  }, [onCropChange, initialCrop])
 
   useEffect(() => {
     if (mediaSize && containerSize && !cropBox) {
@@ -216,14 +239,18 @@ export function CropEditor({ file, isVideo, onCropChange, onTrimChange }: Props)
     const ms = { w: v.videoWidth, h: v.videoHeight }
     setMediaSize(ms)
     setVideoDuration(v.duration)
-    const dur = Math.min(3, v.duration)
-    setTrimStart(0)
+    const speed = initialTrim?.speed ?? 1
+    const maxDur = Math.min(3 * speed, v.duration)
+    const start = Math.min(initialTrim?.start ?? 0, v.duration)
+    const dur = Math.min(initialTrim?.duration ?? maxDur, maxDur, v.duration - start)
+    setTrimStart(start)
     setTrimDuration(dur)
-    currentTrimRef.current = { start: 0, duration: dur, speed: 1 }
-    setTrimSpeed(1)
-    v.currentTime = 0
+    setTrimSpeed(speed)
+    currentTrimRef.current = { start, duration: dur, speed }
+    v.currentTime = start
+    v.playbackRate = speed
     if (containerSize) initCropBox(ms, containerSize)
-    if (onTrimChange) onTrimChange(0, dur, 1)
+    if (onTrimChange) onTrimChange(start, dur, speed)
     void extractFrames(v)
   }
 
