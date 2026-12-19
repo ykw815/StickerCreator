@@ -8,7 +8,7 @@ export function AboutTab() {
 
       <p className="text-sm text-muted-foreground leading-relaxed">
         A browser-based tool for creating and managing Telegram sticker packs.
-        Supports static PNG stickers and animated WebM video stickers.
+        Supports static PNG stickers and animated WebM video stickers, mixed freely in the same pack.
         Crop, trim, and transcode media entirely in your browser — no files are
         uploaded to any server outside of Telegram.
       </p>

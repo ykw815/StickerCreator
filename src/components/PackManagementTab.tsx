@@ -2,15 +2,14 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
 import { CredentialsGuard } from './CredentialsGuard'
 import { getPacks, addPack, removePack, updatePackTitle, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
 import {
   getMe, getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
-  setStickerSetTitle, setStickerEmojiList, getFileURL,
+  setStickerSetTitle, setStickerEmojiList, getFileURL, MAX_STICKERS_PER_SET,
 } from '@/lib/telegram'
 import { createPackWithPlaceholder, isPlaceholderEmoji } from '@/lib/placeholder'
-import type { Pack, TelegramStickerSet, TelegramSticker, StickerType } from '@/types'
+import type { Pack, TelegramStickerSet, TelegramSticker } from '@/types'
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen, ExternalLink } from 'lucide-react'
 
@@ -25,11 +24,14 @@ interface Props {
 function StickerThumb({ sticker, token }: { sticker: TelegramSticker; token: string }) {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
+    if (sticker.is_animated) return
     let cancelled = false
     getFileURL(token, sticker.file_id).then(u => { if (!cancelled) setUrl(u) }).catch(() => {})
     return () => { cancelled = true }
-  }, [token, sticker.file_id])
+  }, [token, sticker.file_id, sticker.is_animated])
 
+  // TGS can't be rendered here: leave the tile empty (PackEditor shows a warning)
+  if (sticker.is_animated) return null
   if (!url) return <div className="absolute inset-0 bg-muted animate-pulse" />
   if (sticker.is_video) {
     return <video src={url} className="absolute inset-0 w-full h-full object-contain" autoPlay muted loop playsInline />
@@ -64,6 +66,9 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
 
   // Placeholder is hidden from UI; its Telegram position may be 0 (legacy) or last (new behaviour)
   const visibleStickers = stickers.filter(s => s.file_unique_id !== pack.placeholderFileUniqueId)
+  const hasUnsupported = visibleStickers.some(s => s.is_animated)
+  // The placeholder, when present, takes one of the pack's slots
+  const capacity = MAX_STICKERS_PER_SET - (stickers.length - visibleStickers.length)
   const placeholderAtStart = Boolean(
     pack.placeholderFileUniqueId && stickers[0]?.file_unique_id === pack.placeholderFileUniqueId,
   )
@@ -243,7 +248,9 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
-        <Badge variant={pack.type === 'video' ? 'default' : 'secondary'}>{pack.type === 'video' ? 'Video' : 'Static'}</Badge>
+        <span className={`text-xs ${visibleStickers.length >= capacity ? 'text-amber-600' : 'text-muted-foreground'}`}>
+          {visibleStickers.length} / {capacity} stickers{visibleStickers.length >= capacity && ' (full)'}
+        </span>
       </div>
 
       {/* Title row */}
@@ -288,6 +295,13 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
 
       {actionError && (
         <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" />{actionError}</p>
+      )}
+
+      {hasUnsupported && (
+        <p className="flex items-start gap-2 text-sm text-amber-600">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+          This pack contains animated (TGS) stickers, which this app doesn't support. They appear as empty tiles here but still work in Telegram.
+        </p>
       )}
 
       {/* Sticker grid */}
@@ -377,7 +391,6 @@ function CreatePackForm({ onCreated, onCancel, token, userId }: {
   userId: string
 }) {
   const [title, setTitle] = useState('')
-  const [type, setType] = useState<StickerType>('static')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const botUsername = getBotUsername()
@@ -397,8 +410,8 @@ function CreatePackForm({ onCreated, onCancel, token, userId }: {
         setBotUsername(uname)
       }
       const shortName = trimShortName(titleToShortName(title.trim()), uname)
-      const { placeholderFileUniqueId } = await createPackWithPlaceholder(token, userId, shortName, title.trim(), type)
-      const pack: Pack = { shortName, title: title.trim(), type, placeholderFileUniqueId }
+      const { placeholderFileUniqueId } = await createPackWithPlaceholder(token, userId, shortName, title.trim())
+      const pack: Pack = { shortName, title: title.trim(), placeholderFileUniqueId }
       addPack(pack)
       onCreated(pack)
     } catch (e) {
@@ -425,16 +438,6 @@ function CreatePackForm({ onCreated, onCancel, token, userId }: {
             Full name: <span className="font-mono">{trimmedSlug}_by_{botUsername ?? '…'}</span>
           </p>
         )}
-      </div>
-      <div className="space-y-2">
-        <Label>Type</Label>
-        <div className="flex gap-2">
-          {(['static', 'video'] as const).map(t => (
-            <Button key={t} size="sm" variant={type === t ? 'default' : 'outline'} onClick={() => setType(t)}>
-              {t === 'static' ? 'Static' : 'Video'}
-            </Button>
-          ))}
-        </div>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
       <div className="flex gap-2">
@@ -466,11 +469,10 @@ function ImportPackForm({ onImported, onCancel, token }: { onImported: (pack: Pa
       }
       const fullName = shortName.includes('_by_') ? shortName : `${shortName}_by_${uname}`
       const set = await getStickerSet(token, fullName)
-      const type: StickerType = (set.is_video || set.stickers.some(s => s.is_video)) ? 'video' : 'static'
       const bare = fullName.replace(`_by_${uname}`, '')
       const placeholderSticker = set.stickers.find(s => isPlaceholderEmoji(s.emoji))
       const placeholderFileUniqueId = placeholderSticker?.file_unique_id
-      const pack: Pack = { shortName: bare, title: set.title, type, placeholderFileUniqueId }
+      const pack: Pack = { shortName: bare, title: set.title, placeholderFileUniqueId }
       addPack(pack)
       onImported(pack)
     } catch (e) {
@@ -603,9 +605,6 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
                     <ExternalLink className="h-4 w-4 text-muted-foreground hover:text-foreground transition-colors" />
                   </a>
                 )}
-                <Badge variant={pack.type === 'video' ? 'default' : 'secondary'}>
-                  {pack.type === 'video' ? 'Video' : 'Static'}
-                </Badge>
               </div>
             </div>
           ))}

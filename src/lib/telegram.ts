@@ -1,5 +1,8 @@
 import type { TelegramUser, TelegramStickerSet } from '@/types'
 
+/** Telegram's cap for regular sticker sets, whatever the formats. The hidden placeholder counts towards it. */
+export const MAX_STICKERS_PER_SET = 120
+
 function apiUrl(token: string, method: string) {
   return `https://api.telegram.org/bot${token}/${method}`
 }

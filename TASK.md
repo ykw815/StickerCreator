@@ -54,3 +54,11 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [ ] Inline error messages for all Telegram API error cases
 - [ ] Modal fallback for errors with no inline space
 - [ ] Responsive layout check
+
+## Phase 9 — Mixed-Format Packs (Bot API 7.2)
+- [x] Allow adding static and video stickers to the same pack; drop `Pack.type`
+- [x] Remove the type selector, type badges and `placeholder.webm`
+- [x] Show sticker count and block publishing to a full pack (120 incl. placeholder)
+- [x] Warn about unsupported TGS stickers in a pack; leave their tiles empty
+- [x] Fix pack list order flipping on every save
+- [ ] Confirm adding a video to an existing static pack against the live API

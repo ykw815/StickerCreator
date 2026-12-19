@@ -7,7 +7,7 @@ import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo, convertGifToVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
 import { makeRecordingSeekable } from '@/lib/webmCues'
-import { addStickerToSet, getMe } from '@/lib/telegram'
+import { addStickerToSet, getMe, getStickerSet, MAX_STICKERS_PER_SET } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import type { CropParams, StickerType } from '@/types'
@@ -161,7 +161,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
       if (blob.size > limit) setSizeWarning(true)
       setProcessedBlob(blob)
 
-      const packs = getPacks().filter(p => p.type === stickerType)
+      const packs = getPacks()
       if (packs.length > 0) {
         setPackTarget('existing')
         setSelectedPack(packs[0]!.shortName)
@@ -182,8 +182,6 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     setError('')
     setStep('publishing')
     try {
-      const format = stickerType === 'video' ? 'video' : 'static'
-
       if (packTarget === 'new') {
         if (!newPackTitle.trim()) {
           setError('Pack title is required')
@@ -198,11 +196,11 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         }
         const shortName = trimShortName(titleToShortName(newPackTitle.trim()), uname)
         const { fullName, placeholderFileUniqueId } = await createPackWithPlaceholder(
-          token, userId, shortName, newPackTitle.trim(), stickerType,
+          token, userId, shortName, newPackTitle.trim(),
         )
-        await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
+        await addStickerToSet(token, userId, fullName, processedBlob, emoji, stickerType)
         await movePlaceholderToLast(token, fullName, placeholderFileUniqueId)
-        addPack({ shortName, title: newPackTitle.trim(), type: stickerType, placeholderFileUniqueId })
+        addPack({ shortName, title: newPackTitle.trim(), placeholderFileUniqueId })
         onPublishSuccess(shortName)
       } else {
         let botUsername = getBotUsername()
@@ -214,7 +212,13 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         const pack = getPacks().find(p => p.shortName === selectedPack)
         if (!pack) { setError('Pack not found'); setStep('review'); return }
         const fullName = `${pack.shortName}_by_${botUsername}`
-        await addStickerToSet(token, userId, fullName, processedBlob, emoji, format)
+        const set = await getStickerSet(token, fullName)
+        if (set.stickers.length >= MAX_STICKERS_PER_SET) {
+          setError(`"${pack.title}" is full. Choose another pack, or delete a sticker from it first.`)
+          setStep('review')
+          return
+        }
+        await addStickerToSet(token, userId, fullName, processedBlob, emoji, stickerType)
         if (pack.placeholderFileUniqueId) {
           await movePlaceholderToLast(token, fullName, pack.placeholderFileUniqueId)
         }
@@ -346,7 +350,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
 
   /* ── Review & Publish ── */
   if (step === 'review' || step === 'publishing') {
-    const existingPacks = getPacks().filter(p => p.type === stickerType)
+    const existingPacks = getPacks()
     const botUsername = getBotUsername()
 
     return (

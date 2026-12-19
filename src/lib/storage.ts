@@ -21,26 +21,30 @@ export function setBotUsername(v: string) {
   localStorage.setItem('botUsername', v)
 }
 
-export function getPacks(): Pack[] {
+// Storage order: oldest first. Mutations must use this, not getPacks(), or the order flips on every save.
+function readPacks(): Pack[] {
   try {
-    const packs = JSON.parse(localStorage.getItem('createdPacks') ?? '[]') as Pack[]
-    return packs.slice().reverse()
+    return JSON.parse(localStorage.getItem('createdPacks') ?? '[]') as Pack[]
   } catch {
     return []
   }
 }
-export function savePacks(packs: Pack[]) {
+/** Packs for display, newest first. */
+export function getPacks(): Pack[] {
+  return readPacks().reverse()
+}
+function savePacks(packs: Pack[]) {
   localStorage.setItem('createdPacks', JSON.stringify(packs))
 }
 export function addPack(pack: Pack) {
-  const packs = getPacks()
+  const packs = readPacks()
   if (!packs.find(p => p.shortName === pack.shortName)) {
     savePacks([...packs, pack])
   }
 }
 export function removePack(shortName: string) {
-  savePacks(getPacks().filter(p => p.shortName !== shortName))
+  savePacks(readPacks().filter(p => p.shortName !== shortName))
 }
 export function updatePackTitle(shortName: string, title: string) {
-  savePacks(getPacks().map(p => p.shortName === shortName ? { ...p, title } : p))
+  savePacks(readPacks().map(p => p.shortName === shortName ? { ...p, title } : p))
 }

@@ -63,9 +63,7 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
     
 *   **Pack selection:** User chooses to add to an existing pack or create a new one.
     
-    *   When adding to an existing pack, only packs matching the current sticker type (static/video) are selectable.
-        
-    *   When creating a new pack from this flow, the pack type is auto-set to match the current sticker type.
+    *   When adding to an existing pack, any pack is selectable; packs can mix static and video stickers. A full pack (120 stickers, including the hidden placeholder) shows an inline error.
         
 *   **Action:** Call addStickerToSet (existing pack) or createNewStickerSet then addStickerToSet (new pack) via Telegram Bot API.
     
@@ -76,11 +74,11 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
 
 *   **Empty state:** Show a "No packs yet" message with a CTA to create a new pack.
     
-*   **Dashboard:** List packs from localStorage. Each pack shows its type (Static / Video).
+*   **Dashboard:** List packs from localStorage.
     
 *   **Import:** Manual entry for existing pack short-names.
     
-*   **Create New Pack:** User provides both a display title and a short name (alphanumeric + underscores; final Telegram name will be [short_name]_by_[bot_username]). User also selects the pack type (Static or Video).
+*   **Create New Pack:** User provides both a display title and a short name (alphanumeric + underscores; final Telegram name will be [short_name]_by_[bot_username]).
     
 *   **Editor:**
     
@@ -91,6 +89,10 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
     *   Edit Pack Title (setStickerSetTitle).
         
     *   Edit sticker emoji per sticker.
+        
+    *   Show the sticker count against the pack limit.
+        
+    *   Warn when the pack contains unsupported TGS stickers; their tiles are left empty.
         
 
 ### Tab 3: Settings
@@ -116,7 +118,7 @@ Technical Implementation Details
 
 ### Telegram API Methods
 
-*   createNewStickerSet: Name format \[name\]\_by\_\[bot\_username\]. Requires sticker_type: "regular" for both static and video packs.
+*   createNewStickerSet: Name format \[name\]\_by\_\[bot\_username\]. Requires sticker_type: "regular" for all packs.
     
 *   addStickerToSet: Use FormData with webm\_sticker (video) or png\_sticker (static).
     

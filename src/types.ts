@@ -1,9 +1,9 @@
+/** Format of a single sticker. Packs can mix formats. */
 export type StickerType = 'static' | 'video'
 
 export interface Pack {
   shortName: string
   title: string
-  type: StickerType
   placeholderFileUniqueId?: string
 }
 
@@ -30,8 +30,6 @@ export interface TelegramStickerSet {
   name: string
   title: string
   sticker_type: string
-  is_animated: boolean
-  is_video: boolean
   stickers: TelegramSticker[]
 }
 

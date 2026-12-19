@@ -47,7 +47,7 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
    - Static → PNG via Canvas `drawImage` + `toBlob`. Max size 512 KB.
    - Video → WebM VP9 via **WebCodecs `VideoEncoder`** (Chrome 94+ / Edge 94+) + **webm-muxer**. Chrome's VP9 CBR encoder ignores bitrate for complex content; the real size lever is frame count. Retries up to 10 times stepping fps down by 2 each attempt (30 → 12) and bitrate by 25%. Output is always 512 px on the longest side (Telegram rejects video stickers below 512 px). If all 10 attempts exceed 256 KB, the last result is returned and an amber warning is shown — the user can go back and shorten/crop tighter. UI shows attempt counter from attempt 2. Max size 256 KB.
 5. **Settings are preserved across Back:** crop area, trim start/duration, and speed are stored in `CreateStickerTab` state and passed back to `CropEditor` as `initialCrop` / `initialTrim` props when the user navigates back from the review step.
-6. **Review & publish:** preview processed file, emoji (default 🌟, editable; `™️` is reserved and blocked). User picks an existing pack (filtered to matching type) or creates a new one. On success, switches to Tab 2 and opens the pack detail directly.
+6. **Review & publish:** preview processed file, emoji (default 🌟, editable; `™️` is reserved and blocked). User picks any existing pack (packs can mix static and video stickers) or creates a new one. Before adding to an existing pack, its sticker count is checked and an inline "pack is full" error is shown at the limit. On success, switches to Tab 2 and opens the pack detail directly.
 
 **New-pack publish flow:**
 1. `createPackWithPlaceholder()` — creates the Telegram set with the placeholder sticker, returns `placeholderFileUniqueId`
@@ -59,7 +59,8 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 - **List view:** packs ordered newest-first. Empty state has a CTA to create a pack.
 - **Import:** restores a pack lost from localStorage. Only works for packs created by the current bot+user. Shows explanatory text.
 - **Create new pack:** calls `createPackWithPlaceholder()` immediately — the pack exists in Telegram from creation.
-- **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab. Delete and grip icons are always visible on touch devices (`@media(hover:none)`). Touch drag-and-drop reorder uses a non-passive `touchmove` listener + `elementFromPoint` to detect target card.
+- **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab. Delete and grip icons are always visible on touch devices (`@media(hover:none)`). Touch drag-and-drop reorder uses a non-passive `touchmove` listener + `elementFromPoint` to detect target card. A count (e.g. "37 / 119 stickers") is shown top-right.
+- **TGS stickers** are not supported. If a pack contains any, the detail view shows an amber warning and their tiles are left empty.
 
 ### Tab 3 — Settings
 - Input fields for Bot Token (required) and Telegram User ID (required), persisted to localStorage.
@@ -74,7 +75,7 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 Telegram does not allow creating an empty sticker set. Every new pack is initialised with a hidden placeholder sticker.
 
 - **Emoji:** `™️` (U+2122 + VS-16) — rare enough to serve as a sentinel. `isPlaceholderEmoji()` strips VS-16 before comparing to handle Telegram dropping it. This emoji is blocked in the Create and Pack editor emoji inputs.
-- **Assets:** `public/placeholder.png` (static) and `public/placeholder.webm` (1-second VP9 video).
+- **Assets:** `public/placeholder.png`, used for every new pack. Packs made by older versions may have a video placeholder; it is handled the same way.
 - **Helper:** `src/lib/placeholder.ts` → `createPackWithPlaceholder()` creates the set and returns `placeholderFileUniqueId`. `movePlaceholderToLast()` repositions it after each sticker add.
 - **Storage:** `Pack.placeholderFileUniqueId` is persisted in localStorage.
 - **Pack editor:** filtered from the visible sticker grid. `placeholderAtStart` flag handles legacy packs where placeholder was at position 0.
@@ -83,7 +84,8 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 ## Telegram API Notes
 
 - Pack name format: `[name]_by_[bot_username]`
-- `sticker_type: "regular"` for both static and video packs
+- `sticker_type: "regular"` for all packs. Format is per sticker (`InputSticker.format`), so one pack can mix static and video; there is no pack-level type (Bot API 7.2 removed `StickerSet.is_video` / `is_animated`).
+- Max 120 stickers per regular set (`MAX_STICKERS_PER_SET` in `src/lib/telegram.ts`). The hidden placeholder uses one slot, so 119 are usable.
 - `emoji_list: [emoji]` — pass a single emoji string as a one-element array. Do **not** spread multi-char strings; emojis with variation selectors (e.g. `™️`) are 2 code units and would split incorrectly.
 - Video stickers must have longest side ≥ 512 px — Telegram rejects smaller videos.
 - Key methods: `createNewStickerSet`, `addStickerToSet`, `deleteStickerFromSet`, `setStickerPositionInSet`, `setStickerSetTitle`, `setStickerEmojiList`, `getMe`, `getFile`
@@ -92,9 +94,9 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 
 ## Storage
 
-localStorage keys: `botToken`, `userId`, `botUsername`, `createdPacks` (JSON array of `Pack` objects with `shortName`, `title`, `type`, `placeholderFileUniqueId?`).
+localStorage keys: `botToken`, `userId`, `botUsername`, `createdPacks` (JSON array of `Pack` objects with `shortName`, `title`, `placeholderFileUniqueId?`). Entries saved by older versions may carry an unused `type` field.
 
-`getPacks()` returns packs in reverse insertion order (newest-first). Storage order is unchanged.
+`getPacks()` returns packs in reverse insertion order (newest-first). Storage order is oldest-first; mutations in `storage.ts` must go through `readPacks()`, not `getPacks()`, or the order flips on each save.
 
 ## Error Handling
 
