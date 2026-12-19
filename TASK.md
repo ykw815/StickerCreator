@@ -61,4 +61,4 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Show sticker count and block publishing to a full pack (120 incl. placeholder)
 - [x] Warn about unsupported TGS stickers in a pack; leave their tiles empty
 - [x] Fix pack list order flipping on every save
-- [ ] Confirm adding a video to an existing static pack against the live API
+- [x] Confirm adding a video to an existing static pack against the live API
