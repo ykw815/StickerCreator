@@ -67,4 +67,4 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Batch upload of JPG/PNG/WebP images to one pack, without cropping
 - [x] Copy or move selected stickers to another pack
 - [x] Wait and retry when Telegram rate-limits a request
-- [ ] Confirm one copy and one move against the live API
+- [x] Confirm one copy and one move against the live API
