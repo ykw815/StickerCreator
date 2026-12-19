@@ -62,3 +62,9 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Warn about unsupported TGS stickers in a pack; leave their tiles empty
 - [x] Fix pack list order flipping on every save
 - [x] Confirm adding a video to an existing static pack against the live API
+
+## Phase 10 — Batch Upload and Copy / Move
+- [x] Batch upload of JPG/PNG/WebP images to one pack, without cropping
+- [x] Copy or move selected stickers to another pack
+- [x] Wait and retry when Telegram rate-limits a request
+- [ ] Confirm one copy and one move against the live API

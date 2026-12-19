@@ -112,11 +112,8 @@ export async function convertGifToVideo(file: File | Blob): Promise<Blob> {
   }
 }
 
-export async function transcodeStatic(file: File, crop: CropParams): Promise<Blob> {
-  const w = roundToEven(crop.w)
-  const h = roundToEven(crop.h)
-  const { outW, outH } = outputDims(w, h)
-
+/** Draws the image, or just `crop` of it, onto a canvas at sticker size. */
+async function drawStatic(file: File, crop?: CropParams): Promise<HTMLCanvasElement> {
   const url = URL.createObjectURL(file)
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -126,21 +123,45 @@ export async function transcodeStatic(file: File, crop: CropParams): Promise<Blo
       i.src = url
     })
 
+    const w = crop ? roundToEven(crop.w) : img.naturalWidth
+    const h = crop ? roundToEven(crop.h) : img.naturalHeight
+    const { outW, outH } = outputDims(w, h)
+
     const canvas = document.createElement('canvas')
     canvas.width = outW
     canvas.height = outH
     const ctx = canvas.getContext('2d')!
-    ctx.drawImage(img, crop.x, crop.y, w, h, 0, 0, outW, outH)
-
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(blob => {
-        if (blob) resolve(blob)
-        else reject(new Error('Failed to encode PNG'))
-      }, 'image/png')
-    })
+    ctx.drawImage(img, crop?.x ?? 0, crop?.y ?? 0, w, h, 0, 0, outW, outH)
+    return canvas
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+function encodeCanvas(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob)
+      else reject(new Error('Failed to encode image'))
+    }, type, quality)
+  })
+}
+
+export async function transcodeStatic(file: File, crop: CropParams): Promise<Blob> {
+  return encodeCanvas(await drawStatic(file, crop), 'image/png')
+}
+
+/** Converts an uncropped image for batch upload: PNG, or WebP when the PNG is over the size limit. */
+export async function convertWholeImage(file: File): Promise<Blob> {
+  const canvas = await drawStatic(file)
+  const png = await encodeCanvas(canvas, 'image/png')
+  if (png.size <= STATIC_SIZE_LIMIT) return png
+  for (const quality of [0.95, 0.85, 0.7]) {
+    const webp = await encodeCanvas(canvas, 'image/webp', quality)
+    // Browsers that can't encode WebP return a PNG instead
+    if (webp.type === 'image/webp' && webp.size <= STATIC_SIZE_LIMIT) return webp
+  }
+  throw new Error('Too large: over 512 KB after conversion')
 }
 
 async function encodeFrames(

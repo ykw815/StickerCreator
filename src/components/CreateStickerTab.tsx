@@ -4,6 +4,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
+import { BatchUpload } from './BatchUpload'
+import { PackPicker, type PackTarget } from './PackPicker'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo, convertGifToVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
 import { makeRecordingSeekable } from '@/lib/webmCues'
@@ -17,7 +19,9 @@ function isVideoMime(file: File | Blob) {
   return file.type.startsWith('video/')
 }
 
-type Step = 'source' | 'converting' | 'edit' | 'processing' | 'review' | 'publishing'
+const BATCH_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+type Step = 'source' | 'batch' | 'converting' | 'edit' | 'processing' | 'review' | 'publishing'
 
 interface Props {
   onPublishSuccess: (packShortName: string) => void
@@ -36,6 +40,8 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const chunksRef = useRef<Blob[]>([])
 
   const [step, setStep] = useState<Step>('source')
+  const [batchFiles, setBatchFiles] = useState<File[]>([])
+  const [batchSkipped, setBatchSkipped] = useState(0)
   const [sourceFile, setSourceFile] = useState<File | Blob | null>(null)
   const [stickerType, setStickerType] = useState<StickerType>('static')
   const [cropParams, setCropParams] = useState<CropParams | null>(null)
@@ -51,7 +57,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     return () => { URL.revokeObjectURL(url) }
   }, [processedBlob])
   const [emoji, setEmoji] = useState('🌟')
-  const [packTarget, setPackTarget] = useState<'existing' | 'new'>('existing')
+  const [packTarget, setPackTarget] = useState<PackTarget>('existing')
   const [selectedPack, setSelectedPack] = useState('')
   const [newPackTitle, setNewPackTitle] = useState('')
   const [error, setError] = useState('')
@@ -99,16 +105,31 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     return () => window.removeEventListener('paste', onPaste)
   }, [step, handleFile])
 
+  /** One file goes to the crop editor; several static images go to batch upload. */
+  function handleFiles(files: File[]) {
+    if (files.length === 0) return
+    if (files.length === 1) { void handleFile(files[0]!); return }
+    const images = files.filter(f => BATCH_TYPES.includes(f.type))
+    if (images.length === 0) {
+      setError('Batch upload only takes JPG, PNG and WebP images. Add GIFs and videos one at a time.')
+      return
+    }
+    setError('')
+    setBatchFiles(images)
+    setBatchSkipped(files.length - images.length)
+    setStep('batch')
+  }
+
   function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0]
-    if (f) handleFile(f)
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = '' // so choosing the same files again still fires a change event
+    handleFiles(files)
   }
 
   function handleDrop(e: React.DragEvent) {
     e.preventDefault()
     setIsDragOver(false)
-    const f = e.dataTransfer.files[0]
-    if (f) handleFile(f)
+    handleFiles(Array.from(e.dataTransfer.files))
   }
 
   async function handleScreenCapture() {
@@ -271,7 +292,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
               >
                 <Upload className="h-8 w-8 text-muted-foreground" />
                 <span className="text-sm font-medium">Upload File</span>
-                <span className="text-xs text-muted-foreground">Image or video</span>
+                <span className="text-xs text-muted-foreground">One image or video, or several images</span>
               </button>
               <button
                 className={`flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 transition-colors ${supportsScreenCapture ? 'hover:border-primary hover:bg-accent' : 'opacity-50 cursor-not-allowed'}`}
@@ -285,16 +306,30 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
                 </span>
               </button>
             </div>
-            <p className="text-center text-xs text-muted-foreground">or drag & drop / paste (Ctrl+V) an image</p>
+            <p className="text-center text-xs text-muted-foreground">or drag & drop files / paste (Ctrl+V) an image</p>
           </>
         )}
-        <input ref={fileInputRef} type="file" accept="image/*,video/*" className="hidden" onChange={handleFileUpload} />
+        <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple className="hidden" onChange={handleFileUpload} />
         {error && (
           <p className="flex items-center gap-2 text-sm text-destructive">
             <AlertCircle className="h-4 w-4" /> {error}
           </p>
         )}
       </div>
+    )
+  }
+
+  /* ── Batch upload ── */
+  if (step === 'batch') {
+    return (
+      <BatchUpload
+        files={batchFiles}
+        skippedCount={batchSkipped}
+        token={token}
+        userId={userId}
+        onBack={() => { setBatchFiles([]); reset() }}
+        onDone={onPublishSuccess}
+      />
     )
   }
 
@@ -350,9 +385,6 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
 
   /* ── Review & Publish ── */
   if (step === 'review' || step === 'publishing') {
-    const existingPacks = getPacks()
-    const botUsername = getBotUsername()
-
     return (
       <div className="space-y-5">
         <div className="flex items-center gap-2">
@@ -383,62 +415,15 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
           <Input value={emoji} onChange={e => setEmoji(e.target.value)} className="w-20 text-center text-lg" maxLength={2} />
         </div>
 
-        {/* Pack selection */}
-        <div className="space-y-3">
-          <Label>Add to pack</Label>
-          <div className="flex gap-2">
-            {existingPacks.length > 0 && (
-              <Button
-                variant={packTarget === 'existing' ? 'default' : 'outline'}
-                size="sm"
-                onClick={() => setPackTarget('existing')}
-              >Existing</Button>
-            )}
-            <Button
-              variant={packTarget === 'new' ? 'default' : 'outline'}
-              size="sm"
-              onClick={() => setPackTarget('new')}
-            >New pack</Button>
-          </div>
-
-          {packTarget === 'existing' && existingPacks.length > 0 && (
-            <select
-              className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-              value={selectedPack}
-              onChange={e => setSelectedPack(e.target.value)}
-            >
-              {existingPacks.map(p => (
-                <option key={p.shortName} value={p.shortName}>{p.title}</option>
-              ))}
-            </select>
-          )}
-
-          {packTarget === 'new' && (
-            <div className="space-y-2">
-              <Input
-                placeholder="Pack title"
-                value={newPackTitle}
-                onChange={e => setNewPackTitle(e.target.value)}
-              />
-              {newPackTitle.length > 64 && (
-                <p className="flex items-center gap-1.5 text-xs text-amber-600">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  Title must be 64 characters or fewer.
-                </p>
-              )}
-              {newPackTitle.trim() && (() => {
-                const slug = titleToShortName(newPackTitle.trim())
-                const trimmed = botUsername ? trimShortName(slug, botUsername) : slug
-                const suffix = botUsername ? `_by_${botUsername}` : '_by_…'
-                return (
-                  <p className="text-xs text-muted-foreground">
-                    Full name: <span className="font-mono">{trimmed}{suffix}</span>
-                  </p>
-                )
-              })()}
-            </div>
-          )}
-        </div>
+        <PackPicker
+          target={packTarget}
+          onTargetChange={setPackTarget}
+          selectedPack={selectedPack}
+          onSelectedPackChange={setSelectedPack}
+          newPackTitle={newPackTitle}
+          onNewPackTitleChange={setNewPackTitle}
+          disabled={step === 'publishing'}
+        />
 
         {error && <p className="flex items-center gap-2 text-sm text-destructive"><AlertCircle className="h-4 w-4" /> {error}</p>}
 

@@ -3,15 +3,27 @@ import type { TelegramUser, TelegramStickerSet } from '@/types'
 /** Telegram's cap for regular sticker sets, whatever the formats. The hidden placeholder counts towards it. */
 export const MAX_STICKERS_PER_SET = 120
 
+const MAX_ATTEMPTS = 5
+const MAX_RATE_LIMIT_WAIT_S = 60
+
 function apiUrl(token: string, method: string) {
   return `https://api.telegram.org/bot${token}/${method}`
 }
 
 async function call<T>(token: string, method: string, body?: FormData): Promise<T> {
-  const res = await fetch(apiUrl(token, method), { method: 'POST', body })
-  const json = await res.json() as { ok: boolean; result: T; description?: string }
-  if (!json.ok) throw new Error(json.description ?? 'Telegram API error')
-  return json.result
+  for (let attempt = 1; ; attempt++) {
+    const res = await fetch(apiUrl(token, method), { method: 'POST', body })
+    const json = await res.json() as {
+      ok: boolean; result: T; description?: string; parameters?: { retry_after?: number }
+    }
+    if (json.ok) return json.result
+    // Rate limited: the request was not processed, so it is safe to send again after the wait
+    const wait = json.parameters?.retry_after
+    if (wait === undefined || wait > MAX_RATE_LIMIT_WAIT_S || attempt >= MAX_ATTEMPTS) {
+      throw new Error(json.description ?? 'Telegram API error')
+    }
+    await new Promise(r => setTimeout(r, wait * 1000))
+  }
 }
 
 export async function getMe(token: string): Promise<TelegramUser> {
@@ -50,19 +62,26 @@ export async function createNewStickerSet(
   await call<boolean>(token, 'createNewStickerSet', fd)
 }
 
+/** `sticker` is a new file to upload, or the file_id of one already on Telegram. */
 export async function addStickerToSet(
   token: string,
   userId: string,
   name: string,
-  stickerBlob: Blob,
+  sticker: Blob | string,
   emoji: string,
   format: 'static' | 'video',
 ): Promise<void> {
   const fd = new FormData()
   fd.append('user_id', userId)
   fd.append('name', name)
-  fd.append('sticker', JSON.stringify({ sticker: 'attach://sticker_file', format, emoji_list: [emoji] }))
-  fd.append('sticker_file', stickerBlob, format === 'video' ? 'sticker.webm' : 'sticker.png')
+  const isUpload = typeof sticker !== 'string'
+  fd.append('sticker', JSON.stringify({
+    sticker: isUpload ? 'attach://sticker_file' : sticker, format, emoji_list: [emoji],
+  }))
+  if (isUpload) {
+    const ext = format === 'video' ? 'webm' : sticker.type === 'image/webp' ? 'webp' : 'png'
+    fd.append('sticker_file', sticker, `sticker.${ext}`)
+  }
   await call<boolean>(token, 'addStickerToSet', fd)
 }
 

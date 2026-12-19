@@ -9,9 +9,10 @@ import {
   setStickerSetTitle, setStickerEmojiList, getFileURL, MAX_STICKERS_PER_SET,
 } from '@/lib/telegram'
 import { createPackWithPlaceholder, isPlaceholderEmoji } from '@/lib/placeholder'
+import { transferStickers } from '@/lib/packs'
 import type { Pack, TelegramStickerSet, TelegramSticker } from '@/types'
 import { titleToShortName, trimShortName } from '@/lib/utils'
-import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen, ExternalLink } from 'lucide-react'
+import { ArrowLeft, Plus, Download, Loader2, AlertCircle, GripVertical, Trash2, Pencil, X, Check, PackageOpen, ExternalLink, Copy, FolderInput } from 'lucide-react'
 
 interface Props {
   highlightPack: string | null
@@ -40,9 +41,10 @@ function StickerThumb({ sticker, token }: { sticker: TelegramSticker; token: str
 }
 
 /* ── Pack editor ── */
-function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
+function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }: {
   pack: Pack
   token: string
+  userId: string
   onBack: () => void
   onPackDeleted: (shortName: string) => void
   onGoToCreate: () => void
@@ -62,6 +64,14 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
   const [busyFileId, setBusyFileId] = useState<string | null>(null)
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false)
   const gridRef = useRef<HTMLDivElement>(null)
+
+  // Select mode: copy or move stickers to another pack
+  const [otherPacks] = useState(() => getPacks().filter(p => p.shortName !== pack.shortName))
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<string[]>([]) // file_unique_ids
+  const [targetPack, setTargetPack] = useState(otherPacks[0]?.shortName ?? '')
+  const [transfer, setTransfer] = useState<{ move: boolean; done: number; total: number } | null>(null)
+  const [transferResult, setTransferResult] = useState<{ summary: string; notes: string[] } | null>(null)
   const handleDragEnterRef = useRef<(toIndex: number) => void>(() => {})
 
   // Placeholder is hidden from UI; its Telegram position may be 0 (legacy) or last (new behaviour)
@@ -224,6 +234,38 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
     return () => grid.removeEventListener('touchmove', onTouchMove)
   }, [])
 
+  function stopSelecting() {
+    setSelecting(false)
+    setSelected([])
+  }
+
+  async function handleTransfer(move: boolean) {
+    const target = otherPacks.find(p => p.shortName === targetPack)
+    const chosen = visibleStickers.filter(s => selected.includes(s.file_unique_id))
+    if (!target || chosen.length === 0) return
+    setActionError('')
+    setTransferResult(null)
+    setTransfer({ move, done: 0, total: chosen.length })
+    try {
+      const { copied, removed, notes } = await transferStickers({
+        token, userId, target, stickers: chosen, move,
+        onProgress: done => setTransfer({ move, done, total: chosen.length }),
+      })
+      setStickers(list => list.filter(s => !removed.includes(s.file_id)))
+      const moved = move && removed.length > 0
+      const count = moved ? removed.length : copied.length
+      setTransferResult({
+        summary: `${moved ? 'Moved' : 'Copied'} ${count} ${count === 1 ? 'sticker' : 'stickers'} to "${target.title}".`,
+        notes,
+      })
+      stopSelecting()
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Transfer failed')
+    } finally {
+      setTransfer(null)
+    }
+  }
+
   function handleRemovePack() {
     removePack(pack.shortName)
     onPackDeleted(pack.shortName)
@@ -247,7 +289,7 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <Button variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
+        <Button variant="ghost" size="sm" onClick={onBack} disabled={transfer !== null}><ArrowLeft className="h-4 w-4 mr-1" />Back</Button>
         <span className={`text-xs ${visibleStickers.length >= capacity ? 'text-amber-600' : 'text-muted-foreground'}`}>
           {visibleStickers.length} / {capacity} stickers{visibleStickers.length >= capacity && ' (full)'}
         </span>
@@ -304,6 +346,58 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
         </p>
       )}
 
+      {transferResult && (
+        <div className="space-y-1 rounded-lg border p-3 text-sm" role="status">
+          <p className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-green-500" />{transferResult.summary}</p>
+          {transferResult.notes.map(n => <p key={n} className="text-amber-600">{n}</p>)}
+        </div>
+      )}
+
+      {/* Copy / move to another pack */}
+      {selecting && (
+        <div className="space-y-3 rounded-lg border p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm">{selected.length} selected</p>
+            <div className="flex gap-1">
+              <Button
+                size="sm" variant="ghost" disabled={transfer !== null}
+                onClick={() => setSelected(visibleStickers.filter(s => !s.is_animated).map(s => s.file_unique_id))}
+              >Select all</Button>
+              <Button size="sm" variant="ghost" disabled={transfer !== null} onClick={stopSelecting}>Cancel</Button>
+            </div>
+          </div>
+          {otherPacks.length === 0 ? (
+            <p className="text-sm text-muted-foreground">There is no other pack in your list. Create or import one first.</p>
+          ) : (
+            <>
+              <select
+                aria-label="Target pack"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                value={targetPack}
+                disabled={transfer !== null}
+                onChange={e => setTargetPack(e.target.value)}
+              >
+                {otherPacks.map(p => <option key={p.shortName} value={p.shortName}>{p.title}</option>)}
+              </select>
+              <div className="flex items-center gap-2">
+                <Button size="sm" disabled={selected.length === 0 || transfer !== null} onClick={() => handleTransfer(false)}>
+                  <Copy className="mr-1 h-4 w-4" />Copy
+                </Button>
+                <Button size="sm" variant="outline" disabled={selected.length === 0 || transfer !== null} onClick={() => handleTransfer(true)}>
+                  <FolderInput className="mr-1 h-4 w-4" />Move
+                </Button>
+                {transfer && (
+                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {transfer.move ? 'Moving' : 'Copying'}… {transfer.done} / {transfer.total}
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Sticker grid */}
       {visibleStickers.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-lg border-2 border-dashed py-10 text-center">
@@ -313,28 +407,49 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
         </div>
       ) : (
         <div className="space-y-2">
-          {visibleStickers.length > 1 && (
-            <p className="text-xs text-muted-foreground text-right">Drag to reorder</p>
+          {!selecting && (
+            <div className="flex items-center justify-between">
+              <Button size="sm" variant="outline" onClick={() => { setSelecting(true); setEditingEmoji(null); setTransferResult(null) }}>
+                Select
+              </Button>
+              {visibleStickers.length > 1 && <p className="text-xs text-muted-foreground">Drag to reorder</p>}
+            </div>
           )}
           <div ref={gridRef} className="grid grid-cols-4 gap-1.5 sm:grid-cols-5">
             {(dragPreview ?? visibleStickers).map((s, i) => (
               <div
                 key={s.file_unique_id}
                 data-drag-uid={s.file_unique_id}
-                draggable
+                draggable={!selecting}
                 onDragStart={() => handleDragStart(s.file_unique_id)}
                 onDragEnter={() => handleDragEnter(i)}
                 onDragEnd={handleDragEnd}
                 onDragOver={e => e.preventDefault()}
                 onTouchStart={e => {
-                  if ((e.target as HTMLElement).closest('button, input')) return
+                  if (selecting || (e.target as HTMLElement).closest('button, input')) return
                   handleDragStart(s.file_unique_id)
                 }}
                 onTouchEnd={() => { if (dragUid.current) void handleDragEnd() }}
-                className="relative group aspect-square rounded-lg border overflow-hidden bg-muted cursor-grab active:cursor-grabbing hover:border-primary transition-colors touch-none"
+                className={`relative group aspect-square rounded-lg border overflow-hidden bg-muted hover:border-primary transition-colors ${selecting ? '' : 'cursor-grab active:cursor-grabbing touch-none'}`}
               >
                 <StickerThumb sticker={s} token={token} />
 
+                {selecting ? (
+                  // Covers the card, so the whole tile toggles and drag/delete/emoji are out of reach
+                  <button
+                    className={`absolute inset-0 rounded-lg disabled:cursor-not-allowed ${selected.includes(s.file_unique_id) ? 'ring-2 ring-inset ring-primary bg-primary/15' : ''}`}
+                    disabled={s.is_animated || transfer !== null}
+                    aria-pressed={selected.includes(s.file_unique_id)}
+                    aria-label={`Select sticker ${s.emoji ?? ''}`}
+                    onClick={() => setSelected(ids => ids.includes(s.file_unique_id)
+                      ? ids.filter(id => id !== s.file_unique_id)
+                      : [...ids, s.file_unique_id])}
+                  >
+                    {selected.includes(s.file_unique_id) && (
+                      <Check className="absolute left-1 top-1 h-4 w-4 rounded-full bg-primary p-0.5 text-primary-foreground" />
+                    )}
+                  </button>
+                ) : (<>
                 {/* Grip — top-left on hover, always on touch */}
                 <GripVertical className="absolute top-1 left-1 h-3.5 w-3.5 text-white drop-shadow opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100" />
 
@@ -374,6 +489,7 @@ function PackEditor({ pack, token, onBack, onPackDeleted, onGoToCreate }: {
                     {s.emoji ?? '🌟'}
                   </button>
                 )}
+                </>)}
               </div>
             ))}
           </div>
@@ -528,6 +644,7 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
       <PackEditor
         pack={selectedPack}
         token={token}
+        userId={userId}
         onBack={() => setSelectedPack(null)}
         onGoToCreate={onGoToCreate}
         onPackDeleted={shortName => {

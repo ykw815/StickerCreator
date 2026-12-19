@@ -70,6 +70,9 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
 *   **On success:** Switch to Tab 2 (Pack Management) and open/highlight the pack the sticker was added to.
     
 
+*   **Batch upload:** Dropping or choosing several JPG/PNG/WebP images adds them all to one pack without cropping. Emoji can be set for all or per image; failed uploads can be retried.
+    
+
 ### Tab 2: Pack Management
 
 *   **Empty state:** Show a "No packs yet" message with a CTA to create a new pack.
@@ -89,6 +92,8 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
     *   Edit Pack Title (setStickerSetTitle).
         
     *   Edit sticker emoji per sticker.
+        
+    *   Select stickers and copy or move them to another pack.
         
     *   Show the sticker count against the pack limit.
         

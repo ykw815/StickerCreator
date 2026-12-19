@@ -49,6 +49,12 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 5. **Settings are preserved across Back:** crop area, trim start/duration, and speed are stored in `CreateStickerTab` state and passed back to `CropEditor` as `initialCrop` / `initialTrim` props when the user navigates back from the review step.
 6. **Review & publish:** preview processed file, emoji (default 🌟, editable; `™️` is reserved and blocked). User picks any existing pack (packs can mix static and video stickers) or creates a new one. Before adding to an existing pack, its sticker count is checked and an inline "pack is full" error is shown at the limit. On success, switches to Tab 2 and opens the pack detail directly.
 
+**Batch upload** (`BatchUpload.tsx`): dropping or choosing 2+ files opens a grid instead of the crop editor. JPG/PNG/WebP only; other files are skipped with a warning. No cropping.
+- `convertWholeImage()` outputs PNG, falling back to WebP when the PNG exceeds 512 KB.
+- One emoji for all, with per-image overrides. Free slots are checked before starting.
+- Uploads run one at a time. Failed items stay in the grid for Retry; a new pack is saved as soon as it is created, so a retry adds to it. The placeholder is moved last once per run.
+- `PackPicker.tsx` (existing / new pack) is shared with the single-sticker review step.
+
 **New-pack publish flow:**
 1. `createPackWithPlaceholder()` — creates the Telegram set with the placeholder sticker, returns `placeholderFileUniqueId`
 2. `addStickerToSet()` — adds the real sticker
@@ -60,7 +66,8 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 - **Import:** restores a pack lost from localStorage. Only works for packs created by the current bot+user. Shows explanatory text.
 - **Create new pack:** calls `createPackWithPlaceholder()` immediately — the pack exists in Telegram from creation.
 - **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab. Delete and grip icons are always visible on touch devices (`@media(hover:none)`). Touch drag-and-drop reorder uses a non-passive `touchmove` listener + `elementFromPoint` to detect target card. A count (e.g. "37 / 119 stickers") is shown top-right.
-- **TGS stickers** are not supported. If a pack contains any, the detail view shows an amber warning and their tiles are left empty.
+- **Copy / move to another pack:** "Select" turns on select mode (tiles toggle; drag, delete and emoji editing are off). `transferStickers()` in `src/lib/packs.ts` adds stickers by `file_id`, with no download. A move deletes originals only after re-reading the target set and confirming separate copies (count grew, different `file_unique_id`), because `deleteStickerFromSet` takes only a file_id. Only the one emoji Telegram returns is carried over.
+- **TGS stickers** are not supported and can't be selected. If a pack contains any, the detail view shows an amber warning and their tiles are left empty.
 
 ### Tab 3 — Settings
 - Input fields for Bot Token (required) and Telegram User ID (required), persisted to localStorage.
@@ -90,6 +97,8 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 - Video stickers must have longest side ≥ 512 px — Telegram rejects smaller videos.
 - Key methods: `createNewStickerSet`, `addStickerToSet`, `deleteStickerFromSet`, `setStickerPositionInSet`, `setStickerSetTitle`, `setStickerEmojiList`, `getMe`, `getFile`
 - All calls use `https://api.telegram.org/bot<token>/<method>` with `FormData`. `InputSticker` objects are JSON-encoded strings referencing attached files via `attach://field_name`.
+- `call()` in `telegram.ts` waits and retries on rate limits (`retry_after` up to 60 s, 5 attempts).
+- `InputSticker.sticker` also accepts the `file_id` of a sticker already on Telegram.
 - Sticker thumbnails: use direct `<img src>` / `<video src>` — never `fetch()`, which enforces CORS (Telegram file endpoint has no CORS headers).
 
 ## Storage

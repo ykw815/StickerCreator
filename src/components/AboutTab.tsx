@@ -18,8 +18,9 @@ export function AboutTab() {
         <ul className="list-disc list-inside space-y-1 text-muted-foreground">
           <li>Bring your own Telegram bot token via @BotFather</li>
           <li>Upload an image or record your screen to create a sticker</li>
+          <li>Drop several images at once to add them all to a pack</li>
           <li>Publish directly to a new or existing sticker pack</li>
-          <li>Manage packs — reorder, rename, delete stickers</li>
+          <li>Manage packs — reorder, rename, delete, or copy and move stickers between packs</li>
         </ul>
       </div>
 
