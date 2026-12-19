@@ -5,6 +5,8 @@ export interface Pack {
   shortName: string
   title: string
   placeholderFileUniqueId?: string
+  /** Fingerprint of the placeholder.png this pack was given. Missing when unknown (older or imported packs). */
+  placeholderHash?: string
 }
 
 export interface TelegramUser {

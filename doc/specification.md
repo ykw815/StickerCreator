@@ -95,6 +95,8 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
         
     *   Select stickers and copy or move them to another pack.
         
+    *   Offer to update the hidden placeholder when the pack does not have the current image.
+        
     *   Show the sticker count against the pack limit.
         
     *   Warn when the pack contains unsupported TGS stickers; their tiles are left empty.

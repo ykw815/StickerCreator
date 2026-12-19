@@ -45,6 +45,6 @@ export function addPack(pack: Pack) {
 export function removePack(shortName: string) {
   savePacks(readPacks().filter(p => p.shortName !== shortName))
 }
-export function updatePackTitle(shortName: string, title: string) {
-  savePacks(readPacks().map(p => p.shortName === shortName ? { ...p, title } : p))
+export function updatePack(shortName: string, changes: Partial<Omit<Pack, 'shortName'>>) {
+  savePacks(readPacks().map(p => p.shortName === shortName ? { ...p, ...changes } : p))
 }

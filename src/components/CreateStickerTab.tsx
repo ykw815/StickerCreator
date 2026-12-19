@@ -216,12 +216,12 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
           setBotUsername(uname)
         }
         const shortName = trimShortName(titleToShortName(newPackTitle.trim()), uname)
-        const { fullName, placeholderFileUniqueId } = await createPackWithPlaceholder(
+        const { fullName, placeholderFileUniqueId, placeholderHash } = await createPackWithPlaceholder(
           token, userId, shortName, newPackTitle.trim(),
         )
         await addStickerToSet(token, userId, fullName, processedBlob, emoji, stickerType)
         await movePlaceholderToLast(token, fullName, placeholderFileUniqueId)
-        addPack({ shortName, title: newPackTitle.trim(), placeholderFileUniqueId })
+        addPack({ shortName, title: newPackTitle.trim(), placeholderFileUniqueId, placeholderHash })
         onPublishSuccess(shortName)
       } else {
         let botUsername = getBotUsername()

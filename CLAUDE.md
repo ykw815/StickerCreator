@@ -84,7 +84,8 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 - **Emoji:** `™️` (U+2122 + VS-16) — rare enough to serve as a sentinel. `isPlaceholderEmoji()` strips VS-16 before comparing to handle Telegram dropping it. This emoji is blocked in the Create and Pack editor emoji inputs.
 - **Assets:** `public/placeholder.png`, used for every new pack. Packs made by older versions may have a video placeholder; it is handled the same way.
 - **Helper:** `src/lib/placeholder.ts` → `createPackWithPlaceholder()` creates the set and returns `placeholderFileUniqueId`. `movePlaceholderToLast()` repositions it after each sticker add.
-- **Storage:** `Pack.placeholderFileUniqueId` is persisted in localStorage.
+- **Storage:** `Pack.placeholderFileUniqueId` and `Pack.placeholderHash` are persisted in localStorage. If the stored id is no longer in the set, the pack editor finds the placeholder by emoji and stores the new id.
+- **Outdated check:** Telegram files can't be read by the browser (no CORS), so images are not compared. `placeholderHash` records a fingerprint of the `placeholder.png` the pack was given; the pack editor compares it with the shipped file. On a mismatch it shows both images and an "Update placeholder" button (`replaceStickerInSet`, keeps position). With no hash (older or imported packs) it also offers "They match", which just records the current hash.
 - **Pack editor:** filtered from the visible sticker grid. `placeholderAtStart` flag handles legacy packs where placeholder was at position 0.
 - **Import detection:** `set.stickers.find(s => isPlaceholderEmoji(s.emoji))` — scans all positions since `movePlaceholderToLast` places it last.
 
@@ -95,7 +96,7 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 - Max 120 stickers per regular set (`MAX_STICKERS_PER_SET` in `src/lib/telegram.ts`). The hidden placeholder uses one slot, so 119 are usable.
 - `emoji_list: [emoji]` — pass a single emoji string as a one-element array. Do **not** spread multi-char strings; emojis with variation selectors (e.g. `™️`) are 2 code units and would split incorrectly.
 - Video stickers must have longest side ≥ 512 px — Telegram rejects smaller videos.
-- Key methods: `createNewStickerSet`, `addStickerToSet`, `deleteStickerFromSet`, `setStickerPositionInSet`, `setStickerSetTitle`, `setStickerEmojiList`, `getMe`, `getFile`
+- Key methods: `createNewStickerSet`, `addStickerToSet`, `deleteStickerFromSet`, `replaceStickerInSet`, `setStickerPositionInSet`, `setStickerSetTitle`, `setStickerEmojiList`, `getMe`, `getFile`
 - All calls use `https://api.telegram.org/bot<token>/<method>` with `FormData`. `InputSticker` objects are JSON-encoded strings referencing attached files via `attach://field_name`.
 - `call()` in `telegram.ts` waits and retries on rate limits (`retry_after` up to 60 s, 5 attempts).
 - `InputSticker.sticker` also accepts the `file_id` of a sticker already on Telegram.
@@ -103,7 +104,7 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 
 ## Storage
 
-localStorage keys: `botToken`, `userId`, `botUsername`, `createdPacks` (JSON array of `Pack` objects with `shortName`, `title`, `placeholderFileUniqueId?`). Entries saved by older versions may carry an unused `type` field.
+localStorage keys: `botToken`, `userId`, `botUsername`, `createdPacks` (JSON array of `Pack` objects with `shortName`, `title`, `placeholderFileUniqueId?`, `placeholderHash?`). Entries saved by older versions may carry an unused `type` field.
 
 `getPacks()` returns packs in reverse insertion order (newest-first). Storage order is oldest-first; mutations in `storage.ts` must go through `readPacks()`, not `getPacks()`, or the order flips on each save.
 

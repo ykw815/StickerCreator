@@ -84,8 +84,8 @@ export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone
     const usable = MAX_STICKERS_PER_SET - 1 // the placeholder takes one slot
     if (pending.length > usable) throw new Error(`A pack can hold ${usable} stickers. Remove ${pending.length - usable} first.`)
     const shortName = trimShortName(titleToShortName(title), uname)
-    const { placeholderFileUniqueId } = await createPackWithPlaceholder(token, userId, shortName, title)
-    const pack: Pack = { shortName, title, placeholderFileUniqueId }
+    const { placeholderFileUniqueId, placeholderHash } = await createPackWithPlaceholder(token, userId, shortName, title)
+    const pack: Pack = { shortName, title, placeholderFileUniqueId, placeholderHash }
     addPack(pack)
     // The pack now exists, so a retry must add to it rather than create it again
     setPackTarget('existing')

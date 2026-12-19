@@ -85,6 +85,24 @@ export async function addStickerToSet(
   await call<boolean>(token, 'addStickerToSet', fd)
 }
 
+/** Swaps a sticker for a new static one, keeping its position. */
+export async function replaceStickerInSet(
+  token: string,
+  userId: string,
+  name: string,
+  oldFileId: string,
+  stickerBlob: Blob,
+  emoji: string,
+): Promise<void> {
+  const fd = new FormData()
+  fd.append('user_id', userId)
+  fd.append('name', name)
+  fd.append('old_sticker', oldFileId)
+  fd.append('sticker', JSON.stringify({ sticker: 'attach://sticker_file', format: 'static', emoji_list: [emoji] }))
+  fd.append('sticker_file', stickerBlob, 'sticker.png')
+  await call<boolean>(token, 'replaceStickerInSet', fd)
+}
+
 export async function deleteStickerFromSet(token: string, fileId: string): Promise<void> {
   const fd = new FormData()
   fd.append('sticker', fileId)

@@ -3,12 +3,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CredentialsGuard } from './CredentialsGuard'
-import { getPacks, addPack, removePack, updatePackTitle, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
+import { getPacks, addPack, removePack, updatePack, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
 import {
   getMe, getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
   setStickerSetTitle, setStickerEmojiList, getFileURL, MAX_STICKERS_PER_SET,
 } from '@/lib/telegram'
-import { createPackWithPlaceholder, isPlaceholderEmoji } from '@/lib/placeholder'
+import { createPackWithPlaceholder, getCurrentPlaceholder, isPlaceholderEmoji, PLACEHOLDER_URL, updatePlaceholder } from '@/lib/placeholder'
 import { transferStickers } from '@/lib/packs'
 import type { Pack, TelegramStickerSet, TelegramSticker } from '@/types'
 import { titleToShortName, trimShortName } from '@/lib/utils'
@@ -65,6 +65,18 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false)
   const gridRef = useRef<HTMLDivElement>(null)
 
+  const [placeholderId, setPlaceholderId] = useState(pack.placeholderFileUniqueId)
+  const [placeholderHash, setPlaceholderHash] = useState(pack.placeholderHash)
+  const [currentHash, setCurrentHash] = useState<string | null>(null)
+  const [updatingPlaceholder, setUpdatingPlaceholder] = useState(false)
+
+  // If this fails the check is skipped; the pack stays fully usable
+  useEffect(() => {
+    let cancelled = false
+    getCurrentPlaceholder().then(p => { if (!cancelled) setCurrentHash(p.hash) }).catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
   // Select mode: copy or move stickers to another pack
   const [otherPacks] = useState(() => getPacks().filter(p => p.shortName !== pack.shortName))
   const [selecting, setSelecting] = useState(false)
@@ -75,13 +87,13 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
   const handleDragEnterRef = useRef<(toIndex: number) => void>(() => {})
 
   // Placeholder is hidden from UI; its Telegram position may be 0 (legacy) or last (new behaviour)
-  const visibleStickers = stickers.filter(s => s.file_unique_id !== pack.placeholderFileUniqueId)
+  const placeholder = placeholderId ? stickers.find(s => s.file_unique_id === placeholderId) : undefined
+  const placeholderOutdated = Boolean(placeholder && currentHash && placeholderHash !== currentHash)
+  const visibleStickers = stickers.filter(s => s !== placeholder)
   const hasUnsupported = visibleStickers.some(s => s.is_animated)
   // The placeholder, when present, takes one of the pack's slots
   const capacity = MAX_STICKERS_PER_SET - (stickers.length - visibleStickers.length)
-  const placeholderAtStart = Boolean(
-    pack.placeholderFileUniqueId && stickers[0]?.file_unique_id === pack.placeholderFileUniqueId,
-  )
+  const placeholderAtStart = Boolean(placeholder && stickers[0] === placeholder)
   const placeholderOffset = placeholderAtStart ? 1 : 0
 
   const load = useCallback(async () => {
@@ -96,6 +108,15 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
       }
       const name = `${pack.shortName}_by_${uname}`
       const set = await getStickerSet(token, name)
+      // The stored id goes stale if the placeholder was replaced elsewhere; fall back to its reserved emoji
+      if (!set.stickers.some(s => s.file_unique_id === pack.placeholderFileUniqueId)) {
+        const found = set.stickers.find(s => isPlaceholderEmoji(s.emoji))
+        if (found) {
+          updatePack(pack.shortName, { placeholderFileUniqueId: found.file_unique_id, placeholderHash: undefined })
+          setPlaceholderId(found.file_unique_id)
+          setPlaceholderHash(undefined)
+        }
+      }
       setStickerSet(set)
       setStickers(set.stickers)
       setTitleDraft(set.title)
@@ -108,7 +129,7 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
     } finally {
       setLoading(false)
     }
-  }, [token, pack.shortName])
+  }, [token, pack.shortName, pack.placeholderFileUniqueId])
 
   useEffect(() => { void load() }, [load])
 
@@ -122,7 +143,7 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
     setActionError('')
     try {
       await setStickerSetTitle(token, fullName, titleDraft.trim())
-      updatePackTitle(pack.shortName, titleDraft.trim())
+      updatePack(pack.shortName, { title: titleDraft.trim() })
       setStickerSet(s => s ? { ...s, title: titleDraft.trim() } : s)
     } catch (e) {
       setActionError(e instanceof Error ? e.message : 'Failed to rename')
@@ -192,7 +213,6 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
     if (toIndex === -1 || fromIndex === toIndex) return
 
     const moved = preview[toIndex]!
-    const placeholder = stickers.find(s => s.file_unique_id === pack.placeholderFileUniqueId)
     const newStickers = placeholder
       ? (placeholderAtStart ? [placeholder, ...preview] : [...preview, placeholder])
       : preview
@@ -233,6 +253,29 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
     grid.addEventListener('touchmove', onTouchMove, { passive: false })
     return () => grid.removeEventListener('touchmove', onTouchMove)
   }, [])
+
+  async function handleUpdatePlaceholder() {
+    if (!placeholder) return
+    setActionError('')
+    setUpdatingPlaceholder(true)
+    try {
+      const { set, ...stored } = await updatePlaceholder(token, userId, fullName, placeholder.file_id)
+      updatePack(pack.shortName, stored)
+      setPlaceholderId(stored.placeholderFileUniqueId)
+      setPlaceholderHash(stored.placeholderHash)
+      setStickers(set.stickers)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Failed to update the placeholder')
+    } finally {
+      setUpdatingPlaceholder(false)
+    }
+  }
+
+  function handlePlaceholderMatches() {
+    if (!currentHash) return
+    updatePack(pack.shortName, { placeholderHash: currentHash })
+    setPlaceholderHash(currentHash)
+  }
 
   function stopSelecting() {
     setSelecting(false)
@@ -350,6 +393,36 @@ function PackEditor({ pack, token, userId, onBack, onPackDeleted, onGoToCreate }
         <div className="space-y-1 rounded-lg border p-3 text-sm" role="status">
           <p className="flex items-center gap-2"><Check className="h-4 w-4 shrink-0 text-green-500" />{transferResult.summary}</p>
           {transferResult.notes.map(n => <p key={n} className="text-amber-600">{n}</p>)}
+        </div>
+      )}
+
+      {/* Placeholder check */}
+      {placeholderOutdated && placeholder && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
+          {[
+            { label: 'In this pack', image: <StickerThumb sticker={placeholder} token={token} /> },
+            { label: 'Current', image: <img src={PLACEHOLDER_URL} alt="" className="absolute inset-0 h-full w-full object-contain" /> },
+          ].map(({ label, image }) => (
+            <div key={label} className="space-y-1 text-center">
+              <div className="relative h-20 w-20 overflow-hidden rounded-md bg-muted">{image}</div>
+              <p className="text-xs text-muted-foreground">{label}</p>
+            </div>
+          ))}
+          <div className="min-w-48 flex-1 space-y-2">
+            <p className="text-sm">
+              {placeholderHash
+                ? 'This pack uses an older placeholder image.'
+                : 'This pack may use an older placeholder image. Compare the two to check.'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={handleUpdatePlaceholder} disabled={updatingPlaceholder || transfer !== null}>
+                {updatingPlaceholder && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Update placeholder
+              </Button>
+              {!placeholderHash && (
+                <Button size="sm" variant="outline" onClick={handlePlaceholderMatches} disabled={updatingPlaceholder}>They match</Button>
+              )}
+            </div>
+          </div>
         </div>
       )}
 
@@ -526,8 +599,8 @@ function CreatePackForm({ onCreated, onCancel, token, userId }: {
         setBotUsername(uname)
       }
       const shortName = trimShortName(titleToShortName(title.trim()), uname)
-      const { placeholderFileUniqueId } = await createPackWithPlaceholder(token, userId, shortName, title.trim())
-      const pack: Pack = { shortName, title: title.trim(), placeholderFileUniqueId }
+      const { placeholderFileUniqueId, placeholderHash } = await createPackWithPlaceholder(token, userId, shortName, title.trim())
+      const pack: Pack = { shortName, title: title.trim(), placeholderFileUniqueId, placeholderHash }
       addPack(pack)
       onCreated(pack)
     } catch (e) {
@@ -645,7 +718,7 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
         pack={selectedPack}
         token={token}
         userId={userId}
-        onBack={() => setSelectedPack(null)}
+        onBack={() => { refreshPacks(); setSelectedPack(null) }}
         onGoToCreate={onGoToCreate}
         onPackDeleted={shortName => {
           setPacks(p => p.filter(x => x.shortName !== shortName))

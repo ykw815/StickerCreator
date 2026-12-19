@@ -68,3 +68,7 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Copy or move selected stickers to another pack
 - [x] Wait and retry when Telegram rate-limits a request
 - [x] Confirm one copy and one move against the live API
+
+## Phase 11 — Placeholder Updates
+- [x] Detect packs without the current placeholder image and offer to update it
+- [ ] Confirm one placeholder update against the live API
