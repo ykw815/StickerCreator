@@ -6,6 +6,7 @@ import { CredentialsGuard } from './CredentialsGuard'
 import { CropEditor } from './CropEditor'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo, convertGifToVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
+import { makeRecordingSeekable } from '@/lib/webmCues'
 import { addStickerToSet, getMe } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
 import { titleToShortName, trimShortName } from '@/lib/utils'
@@ -117,12 +118,13 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
       const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
       recorderRef.current = recorder
       recorder.ondataavailable = e => { if (e.data.size > 0) chunksRef.current.push(e.data) }
-      recorder.onstop = () => {
+      recorder.onstop = async () => {
         stream.getTracks().forEach(t => t.stop())
         if (recordTimerRef.current) clearInterval(recordTimerRef.current)
+        const recording = await makeRecordingSeekable(new Blob(chunksRef.current, { type: 'video/webm' }))
         setRecording(false)
         setRecordingSeconds(0)
-        handleFile(new Blob(chunksRef.current, { type: 'video/webm' }))
+        handleFile(recording)
       }
       recorder.start()
       setRecording(true)
