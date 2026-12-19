@@ -77,7 +77,7 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
 
 *   **Empty state:** Show a "No packs yet" message with a CTA to create a new pack.
     
-*   **Dashboard:** List packs from localStorage.
+*   **Dashboard:** List packs from localStorage. Packs can be reordered by drag and drop and the order is saved; new packs go on top.
     
 *   **Import:** Manual entry for existing pack short-names.
     

@@ -71,4 +71,7 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 
 ## Phase 11 — Placeholder Updates
 - [x] Detect packs without the current placeholder image and offer to update it
-- [ ] Confirm one placeholder update against the live API
+- [x] Confirm one placeholder update against the live API
+
+## Phase 12 — Pack Order
+- [x] Drag to reorder packs in the list and save the order; new packs on top

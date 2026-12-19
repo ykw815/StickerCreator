@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { CredentialsGuard } from './CredentialsGuard'
-import { getPacks, addPack, removePack, updatePack, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
+import { getPacks, addPack, savePackOrder, removePack, updatePack, getBotToken, getUserId, getBotUsername, setBotUsername } from '@/lib/storage'
 import {
   getMe, getStickerSet, deleteStickerFromSet, setStickerPositionInSet,
   setStickerSetTitle, setStickerEmojiList, getFileURL, MAX_STICKERS_PER_SET,
@@ -698,6 +698,8 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
 
   const [packs, setPacks] = useState<Pack[]>(getPacks)
   const [selectedPack, setSelectedPack] = useState<Pack | null>(null)
+  const [draggingPack, setDraggingPack] = useState<string | null>(null)
+  const packListRef = useRef<HTMLDivElement>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const botUsername = getBotUsername()
@@ -729,6 +731,67 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
   }
 
   function refreshPacks() { setPacks(getPacks()) }
+
+  function movePack(list: Pack[], shortName: string, toIndex: number): Pack[] {
+    const moved = list.find(p => p.shortName === shortName)
+    if (!moved) return list
+    const next = list.filter(p => p !== moved)
+    next.splice(toIndex, 0, moved)
+    return next
+  }
+
+  // Listens on window because React moves the dragged row in the DOM, which would drop pointer capture
+  function handlePackDragStart(e: React.PointerEvent, shortName: string) {
+    if (e.button !== 0 || !e.isPrimary) return
+    const pointerId = e.pointerId
+    const original = packs
+    let order = packs
+    setDraggingPack(shortName)
+
+    function onMove(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return
+      const list = packListRef.current
+      if (!list) return
+      if (ev.clientY < 48) window.scrollBy(0, -12)
+      else if (ev.clientY > window.innerHeight - 48) window.scrollBy(0, 12)
+      // Rows are compared by height only, so drifting sideways does not interrupt the drag
+      const toIndex = Array.from(list.children).findIndex(row => {
+        const r = row.getBoundingClientRect()
+        return ev.clientY >= r.top && ev.clientY <= r.bottom
+      })
+      if (toIndex === -1 || order[toIndex]?.shortName === shortName) return
+      order = movePack(order, shortName, toIndex)
+      setPacks(order)
+    }
+    function finish(ev: PointerEvent) {
+      if (ev.pointerId !== pointerId) return
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', finish)
+      window.removeEventListener('pointercancel', finish)
+      setDraggingPack(null)
+      if (ev.type === 'pointercancel') { setPacks(original); return }
+      if (order !== original) savePackOrder(order.map(p => p.shortName))
+      // Releasing over the row also fires a click, which would open the pack
+      const swallow = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault() }
+      window.addEventListener('click', swallow, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener('click', swallow, true))
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', finish)
+    window.addEventListener('pointercancel', finish)
+  }
+
+  function handlePackKeyDown(e: React.KeyboardEvent, shortName: string) {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    e.preventDefault()
+    const toIndex = packs.findIndex(p => p.shortName === shortName) + (e.key === 'ArrowUp' ? -1 : 1)
+    if (toIndex < 0 || toIndex >= packs.length) return
+    const handle = e.currentTarget as HTMLElement
+    const next = movePack(packs, shortName, toIndex)
+    setPacks(next)
+    savePackOrder(next.map(p => p.shortName))
+    requestAnimationFrame(() => handle.focus()) // moving the row in the DOM can drop focus
+  }
 
   return (
     <div className="space-y-4">
@@ -769,15 +832,27 @@ export function PackManagementTab({ highlightPack, onHighlightConsumed, onGoToSe
           <Button onClick={() => setShowCreate(true)}><Plus className="mr-2 h-4 w-4" />Create Pack</Button>
         </div>
       ) : (
-        <div className="grid gap-2">
+        <div ref={packListRef} className="grid gap-2">
           {packs.map(pack => (
             <div
               key={pack.shortName}
               id={`pack-${pack.shortName}`}
-              className="flex items-center justify-between rounded-lg border p-3 cursor-pointer hover:border-primary hover:bg-accent transition-colors"
+              className={`flex items-center justify-between rounded-lg border p-3 cursor-pointer hover:border-primary hover:bg-accent transition-colors ${draggingPack === pack.shortName ? 'border-primary bg-accent' : ''}`}
               onClick={() => setSelectedPack(pack)}
             >
               <div className="flex items-center gap-3">
+                {packs.length > 1 && (
+                  <button
+                    className="-my-2 -ml-2 touch-none select-none p-2 text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing"
+                    title="Drag to reorder"
+                    aria-label={`Reorder ${pack.title}. Use the up and down arrow keys.`}
+                    onPointerDown={e => handlePackDragStart(e, pack.shortName)}
+                    onKeyDown={e => handlePackKeyDown(e, pack.shortName)}
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <GripVertical className="h-4 w-4" />
+                  </button>
+                )}
                 <div>
                   <p className="font-medium text-sm">{pack.title}</p>
                   <p className="text-xs text-muted-foreground">{pack.shortName}</p>

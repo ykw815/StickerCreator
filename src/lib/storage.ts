@@ -21,7 +21,7 @@ export function setBotUsername(v: string) {
   localStorage.setItem('botUsername', v)
 }
 
-// Storage order: oldest first. Mutations must use this, not getPacks(), or the order flips on every save.
+// Storage order: bottom of the list first, so a new pack is appended and shows on top. Mutations must use this, not getPacks(), or the order flips on every save.
 function readPacks(): Pack[] {
   try {
     return JSON.parse(localStorage.getItem('createdPacks') ?? '[]') as Pack[]
@@ -29,7 +29,7 @@ function readPacks(): Pack[] {
     return []
   }
 }
-/** Packs for display, newest first. */
+/** Packs in display order: the user's own order, with new packs on top. */
 export function getPacks(): Pack[] {
   return readPacks().reverse()
 }
@@ -41,6 +41,11 @@ export function addPack(pack: Pack) {
   if (!packs.find(p => p.shortName === pack.shortName)) {
     savePacks([...packs, pack])
   }
+}
+/** Saves the display order. Packs not named (e.g. added in another browser tab) stay on top. */
+export function savePackOrder(shortNames: string[]) {
+  const rank = (p: Pack) => shortNames.indexOf(p.shortName)
+  savePacks(getPacks().sort((a, b) => rank(a) - rank(b)).reverse())
 }
 export function removePack(shortName: string) {
   savePacks(readPacks().filter(p => p.shortName !== shortName))

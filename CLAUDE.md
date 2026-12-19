@@ -62,7 +62,7 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 4. `addPack()` — saves to localStorage with `placeholderFileUniqueId`
 
 ### Tab 2 — Pack Management
-- **List view:** packs ordered newest-first. Empty state has a CTA to create a pack.
+- **List view:** packs in the user's own order; new and imported packs go on top. The grip handle reorders by pointer drag (mouse and touch) or arrow keys, saved via `savePackOrder()`. The pack pickers use the same order. Empty state has a CTA to create a pack.
 - **Import:** restores a pack lost from localStorage. Only works for packs created by the current bot+user. Shows explanatory text.
 - **Create new pack:** calls `createPackWithPlaceholder()` immediately — the pack exists in Telegram from creation.
 - **Pack detail:** compact sticker grid (4–5 cols, `aspect-square` cards, image fills card, emoji overlaid bottom-right). Title row has pencil (rename), external-link (open in Telegram), and red trash (remove from list, with inline confirm). "Drag to reorder" hint shown when >1 sticker. Empty pack shows a CTA linking to the Create tab. Delete and grip icons are always visible on touch devices (`@media(hover:none)`). Touch drag-and-drop reorder uses a non-passive `touchmove` listener + `elementFromPoint` to detect target card. A count (e.g. "37 / 119 stickers") is shown top-right.
@@ -106,7 +106,7 @@ Telegram does not allow creating an empty sticker set. Every new pack is initial
 
 localStorage keys: `botToken`, `userId`, `botUsername`, `createdPacks` (JSON array of `Pack` objects with `shortName`, `title`, `placeholderFileUniqueId?`, `placeholderHash?`). Entries saved by older versions may carry an unused `type` field.
 
-`getPacks()` returns packs in reverse insertion order (newest-first). Storage order is oldest-first; mutations in `storage.ts` must go through `readPacks()`, not `getPacks()`, or the order flips on each save.
+`getPacks()` returns packs in display order (top first). Storage holds the reverse, so `addPack()` appends and the new pack shows on top; mutations in `storage.ts` must go through `readPacks()`, not `getPacks()`, or the order flips on each save.
 
 ## Error Handling
 
