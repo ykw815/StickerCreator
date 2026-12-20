@@ -75,3 +75,6 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 
 ## Phase 12 — Pack Order
 - [x] Drag to reorder packs in the list and save the order; new packs on top
+
+## Phase 13 — Favicon
+- [x] Add an SVG favicon

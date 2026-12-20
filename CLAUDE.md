@@ -31,6 +31,8 @@ Local git repo on `main` branch. Commit after each meaningful change. Git identi
 
 Tailwind v4 is configured via `postcss.config.js` using `@tailwindcss/postcss` (not the Vite plugin). Theme tokens are mapped in `src/index.css` via `@theme inline { --color-* }`. Do **not** add a `tailwind.config.js`.
 
+**Favicon:** `public/favicon.svg` is hand-written (peeling sticker with a smiley) and linked from `index.html`. Edit the SVG directly; there is no generator script. Keep it legible at 16 px.
+
 ## Architecture
 
 The app is a 4-tab UI (shadcn/ui `Tabs`): Create · Packs · Settings · About. Max width `max-w-2xl`.

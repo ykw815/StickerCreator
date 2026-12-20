@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Sticker Creator</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#37bbfe"/>
+      <stop offset="1" stop-color="#1c86dc"/>
+    </linearGradient>
+  </defs>
+  <!-- Sticker with a white die-cut border and the bottom-right corner cut off -->
+  <path d="M18 4H46A14 14 0 0 1 60 18V42L42 60H18A14 14 0 0 1 4 46V18A14 14 0 0 1 18 4Z"
+        fill="url(#bg)" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Peeled corner -->
+  <path d="M60 42H50A8 8 0 0 0 42 50V60Z" fill="#b5dcfa" paint-order="stroke" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>
+  <!-- Face -->
+  <g fill="#fff">
+    <ellipse cx="22" cy="23" rx="4" ry="5.5"/>
+    <ellipse cx="40" cy="23" rx="4" ry="5.5"/>
+  </g>
+  <path d="M20 34C22.5 43 39.5 43 42 34" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+</svg>
