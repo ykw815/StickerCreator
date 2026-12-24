@@ -8,6 +8,7 @@ import { BatchUpload } from './BatchUpload'
 import { PackPicker, type PackTarget } from './PackPicker'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
 import { transcodeStatic, transcodeVideo, convertAnimationToVideo, isAnimatedImage, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
+import { skippedMessages, sortBatchFiles, type BatchFile, type SkippedCounts } from '@/lib/batch'
 import { makeRecordingSeekable } from '@/lib/webmCues'
 import { addStickerToSet, getMe, getStickerSet, MAX_STICKERS_PER_SET } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
@@ -19,9 +20,7 @@ function isVideoMime(file: File | Blob) {
   return file.type.startsWith('video/')
 }
 
-const BATCH_TYPES = ['image/jpeg', 'image/png', 'image/webp']
-
-type Step = 'source' | 'batch' | 'converting' | 'edit' | 'processing' | 'review' | 'publishing'
+type Step = 'source' | 'checking' | 'batch' | 'converting' | 'edit' | 'processing' | 'review' | 'publishing'
 
 interface Props {
   onPublishSuccess: (packShortName: string) => void
@@ -40,8 +39,8 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const chunksRef = useRef<Blob[]>([])
 
   const [step, setStep] = useState<Step>('source')
-  const [batchFiles, setBatchFiles] = useState<File[]>([])
-  const [batchSkipped, setBatchSkipped] = useState(0)
+  const [batchFiles, setBatchFiles] = useState<BatchFile[]>([])
+  const [batchSkipped, setBatchSkipped] = useState<SkippedCounts>({ tooLong: 0, unsupported: 0 })
   const [sourceFile, setSourceFile] = useState<File | Blob | null>(null)
   const [stickerType, setStickerType] = useState<StickerType>('static')
   const [cropParams, setCropParams] = useState<CropParams | null>(null)
@@ -105,19 +104,20 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     return () => window.removeEventListener('paste', onPaste)
   }, [step, handleFile])
 
-  /** One file goes to the crop editor; several static images go to batch upload. */
+  /** One file goes to the crop editor; several files go to batch upload. */
   async function handleFiles(files: File[]) {
     if (files.length === 0) return
     if (files.length === 1) { void handleFile(files[0]!); return }
-    const animated = await Promise.all(files.map(isAnimatedImage))
-    const images = files.filter((f, i) => BATCH_TYPES.includes(f.type) && !animated[i])
-    if (images.length === 0) {
-      setError('Batch upload only takes still JPG, PNG and WebP images. Add animations and videos one at a time.')
+    setError('')
+    setStep('checking')
+    const { accepted, skipped } = await sortBatchFiles(files)
+    if (accepted.length === 0) {
+      setError(skippedMessages(skipped).join(' '))
+      setStep('source')
       return
     }
-    setError('')
-    setBatchFiles(images)
-    setBatchSkipped(files.length - images.length)
+    setBatchFiles(accepted)
+    setBatchSkipped(skipped)
     setStep('batch')
   }
 
@@ -293,7 +293,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
               >
                 <Upload className="h-8 w-8 text-muted-foreground" />
                 <span className="text-sm font-medium">Upload File</span>
-                <span className="text-xs text-muted-foreground">One image or video, or several images</span>
+                <span className="text-xs text-muted-foreground">One file to edit, or several to add at once</span>
               </button>
               <button
                 className={`flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-6 transition-colors ${supportsScreenCapture ? 'hover:border-primary hover:bg-accent' : 'opacity-50 cursor-not-allowed'}`}
@@ -325,7 +325,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     return (
       <BatchUpload
         files={batchFiles}
-        skippedCount={batchSkipped}
+        skipped={batchSkipped}
         token={token}
         userId={userId}
         onBack={() => { setBatchFiles([]); reset() }}
@@ -359,12 +359,12 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     )
   }
 
-  /* ── Converting animation ── */
-  if (step === 'converting') {
+  /* ── Checking batch files / converting animation ── */
+  if (step === 'checking' || step === 'converting') {
     return (
       <div className="flex flex-col items-center gap-4 py-12">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Converting animation…</p>
+        <p className="text-sm text-muted-foreground">{step === 'checking' ? 'Checking files…' : 'Converting animation…'}</p>
       </div>
     )
   }

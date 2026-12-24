@@ -85,3 +85,8 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Fix short GIFs sometimes converting to a single frame
 - [x] Keep transparency in video stickers (replaces webm-muxer with Mediabunny)
 - [x] Keep the clip's length and speed when the browser is slow during transcoding
+
+## Phase 15 — Animations in Batch Upload
+- [x] Accept GIF, animated WebP and WebM up to 3 s in batch upload, uncropped
+- [x] Skip longer animations with a warning
+- [ ] Confirm one batch with animations against the live API

@@ -7,41 +7,45 @@ import { addPack, getPacks } from '@/lib/storage'
 import { addStickerToSet, MAX_STICKERS_PER_SET } from '@/lib/telegram'
 import { createPackWithPlaceholder, isPlaceholderEmoji, movePlaceholderToLast } from '@/lib/placeholder'
 import { assertPackHasRoom, ensureBotUsername } from '@/lib/packs'
-import { convertWholeImage } from '@/lib/transcode'
+import { convertBatchFile, skippedMessages, type BatchFile, type SkippedCounts } from '@/lib/batch'
 import { titleToShortName, trimShortName } from '@/lib/utils'
 import type { Pack } from '@/types'
 import { AlertCircle, ArrowLeft, Check, Loader2, Upload, X } from 'lucide-react'
 
-interface Item {
+interface Item extends BatchFile {
   id: number
-  file: File
   emoji: string
   status: 'waiting' | 'uploading' | 'done' | 'failed'
   error?: string
 }
 
 interface Props {
-  files: File[]
-  skippedCount: number
+  files: BatchFile[]
+  skipped: SkippedCounts
   token: string
   userId: string
   onBack: () => void
   onDone: (packShortName: string) => void
 }
 
-function ImagePreview({ file }: { file: File }) {
+function Preview({ file, type }: BatchFile) {
   const [url, setUrl] = useState('')
   useEffect(() => {
     const u = URL.createObjectURL(file)
     setUrl(u)
     return () => { URL.revokeObjectURL(u) }
   }, [file])
-  return url ? <img src={url} alt={file.name} className="absolute inset-0 h-full w-full object-contain" /> : null
+  if (!url) return null
+  const className = 'absolute inset-0 h-full w-full object-contain'
+  // A GIF or animated WebP is a video sticker, but only an <img> can show the original file
+  return type === 'video' && file.type.startsWith('video/')
+    ? <video src={url} aria-label={file.name} className={className} autoPlay muted loop playsInline />
+    : <img src={url} alt={file.name} className={className} />
 }
 
-export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone }: Props) {
+export function BatchUpload({ files, skipped, token, userId, onBack, onDone }: Props) {
   const [items, setItems] = useState<Item[]>(() =>
-    files.map((file, id) => ({ id, file, emoji: '🌟', status: 'waiting' })))
+    files.map((file, id) => ({ ...file, id, emoji: '🌟', status: 'waiting' })))
   const [sharedEmoji, setSharedEmoji] = useState('🌟')
   const [packTarget, setPackTarget] = useState<PackTarget>(() => getPacks().length > 0 ? 'existing' : 'new')
   const [selectedPack, setSelectedPack] = useState(() => getPacks()[0]?.shortName ?? '')
@@ -105,8 +109,8 @@ export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone
       for (const item of pending) {
         patch(item.id, { status: 'uploading', error: undefined })
         try {
-          const blob = await convertWholeImage(item.file)
-          await addStickerToSet(token, userId, fullName, blob, item.emoji, 'static')
+          const blob = await convertBatchFile(item)
+          await addStickerToSet(token, userId, fullName, blob, item.emoji, item.type)
           patch(item.id, { status: 'done' })
         } catch (e) {
           failed++
@@ -130,15 +134,15 @@ export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone
         <Button variant="ghost" size="sm" onClick={onBack} disabled={uploading}>
           <ArrowLeft className="h-4 w-4 mr-1" />Back
         </Button>
-        <span className="text-xs text-muted-foreground">{items.length} {items.length === 1 ? 'image' : 'images'}</span>
+        <span className="text-xs text-muted-foreground">{items.length} {items.length === 1 ? 'file' : 'files'}</span>
       </div>
 
-      {skippedCount > 0 && (
-        <p className="flex items-start gap-2 text-sm text-amber-600">
+      {skippedMessages(skipped).map(message => (
+        <p key={message} className="flex items-start gap-2 text-sm text-amber-600">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          {skippedCount} {skippedCount === 1 ? 'file was' : 'files were'} skipped. Batch upload only takes still JPG, PNG and WebP images; add animations and videos one at a time.
+          {message}
         </p>
-      )}
+      ))}
 
       <div className="space-y-1.5">
         <Label htmlFor="batch-emoji">Emoji for all</Label>
@@ -150,7 +154,7 @@ export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone
           maxLength={2}
           disabled={uploading}
         />
-        <p className="text-xs text-muted-foreground">Or set one on each image below.</p>
+        <p className="text-xs text-muted-foreground">Or set one on each file below.</p>
       </div>
 
       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
@@ -159,7 +163,7 @@ export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone
             <div
               className={`relative aspect-square overflow-hidden rounded-lg border bg-muted ${item.status === 'failed' ? 'border-destructive' : ''}`}
             >
-              <ImagePreview file={item.file} />
+              <Preview file={item.file} type={item.type} />
               {item.status === 'uploading' && (
                 <div className="absolute inset-0 flex items-center justify-center bg-background/60">
                   <Loader2 className="h-5 w-5 animate-spin" />

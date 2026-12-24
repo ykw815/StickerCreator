@@ -70,7 +70,7 @@ If the user navigates to Tab 1 or Tab 2 without a Bot Token and User ID configur
 *   **On success:** Switch to Tab 2 (Pack Management) and open/highlight the pack the sticker was added to.
     
 
-*   **Batch upload:** Dropping or choosing several JPG/PNG/WebP images adds them all to one pack without cropping. Emoji can be set for all or per image; failed uploads can be retried.
+*   **Batch upload:** Dropping or choosing several files adds them all to one pack without cropping. Takes JPG/PNG/WebP images, and GIF/WebP/WebM animations of up to 3 seconds; anything else is skipped with a warning. Emoji can be set for all or per file; failed uploads can be retried.
     
 
 ### Tab 2: Pack Management

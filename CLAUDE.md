@@ -51,9 +51,11 @@ If Bot Token or User ID is not set, Tab 1 and Tab 2 show an inline error directi
 5. **Settings are preserved across Back:** crop area, trim start/duration, and speed are stored in `CreateStickerTab` state and passed back to `CropEditor` as `initialCrop` / `initialTrim` props when the user navigates back from the review step.
 6. **Review & publish:** preview processed file, emoji (default 🌟, editable; `™️` is reserved and blocked). User picks any existing pack (packs can mix static and video stickers) or creates a new one. Before adding to an existing pack, its sticker count is checked and an inline "pack is full" error is shown at the limit. On success, switches to Tab 2 and opens the pack detail directly.
 
-**Batch upload** (`BatchUpload.tsx`): dropping or choosing 2+ files opens a grid instead of the crop editor. Still JPG/PNG/WebP only; other files, including animated WebPs, are skipped with a warning. No cropping.
+**Batch upload** (`BatchUpload.tsx`): dropping or choosing 2+ files opens a grid instead of the crop editor. No cropping or trimming.
+- `sortBatchFiles()` (`src/lib/batch.ts`) accepts still JPG/PNG/WebP, plus GIF, animated WebP and WebM up to 3 s (10 ms tolerance for rounding). Longer animations and other files (including MP4) are skipped, with a separate warning for each.
+- `convertWholeAnimation()` keeps the whole clip. It decodes frames with Mediabunny instead of capturing playback like `transcodeVideo()`, because `requestAnimationFrame` stops in a background tab and would freeze the clip. Same fps/bitrate retries; over 256 KB after the last one, the item fails.
 - `convertWholeImage()` outputs PNG, falling back to WebP when the PNG exceeds 512 KB.
-- One emoji for all, with per-image overrides. Free slots are checked before starting.
+- One emoji for all, with per-file overrides. Free slots are checked before starting.
 - Uploads run one at a time. Failed items stay in the grid for Retry; a new pack is saved as soon as it is created, so a retry adds to it. The placeholder is moved last once per run.
 - `PackPicker.tsx` (existing / new pack) is shared with the single-sticker review step.
 

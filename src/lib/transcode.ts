@@ -1,4 +1,4 @@
-import { BufferTarget, CanvasSource, Output, Quality, WebMOutputFormat } from 'mediabunny'
+import { BlobSource, BufferTarget, CanvasSink, CanvasSource, Input, Output, Quality, WEBM, WebMOutputFormat } from 'mediabunny'
 import type { CropParams } from '@/types'
 
 function roundToEven(n: number) {
@@ -65,6 +65,52 @@ export async function isAnimatedImage(file: File | Blob): Promise<boolean> {
   return String.fromCharCode(...header.subarray(8, 16)) === 'WEBPVP8X' && (header[20]! & ANIMATION_FLAG) !== 0
 }
 
+async function openImageDecoder(file: File | Blob): Promise<ImageDecoder> {
+  const decoder = new ImageDecoder({ data: await file.arrayBuffer(), type: file.type })
+  // `completed` can resolve before the track list is filled in, which would read as a single frame
+  await Promise.all([decoder.completed, decoder.tracks.ready])
+  return decoder
+}
+
+function frameDurationMs(frame: VideoFrame): number {
+  return (frame.duration ?? 100_000) / 1000
+}
+
+async function openWebmTrack(file: File | Blob) {
+  const input = new Input({ source: new BlobSource(file), formats: [WEBM] })
+  const track = await input.getPrimaryVideoTrack()
+  if (!track) throw new Error('No video found in the file')
+  return { input, track }
+}
+
+/**
+ * Length in seconds of a GIF, animated WebP or WebM. Counting stops once it passes `limit`, so a long
+ * GIF or WebP isn't decoded in full just to be turned down.
+ */
+export async function getAnimationDuration(file: File | Blob, limit: number): Promise<number> {
+  if (file.type === 'video/webm') {
+    const { input, track } = await openWebmTrack(file)
+    try {
+      return await track.computeDuration() - await track.getFirstTimestamp()
+    } finally {
+      input.dispose()
+    }
+  }
+  const decoder = await openImageDecoder(file)
+  try {
+    const count = decoder.tracks.selectedTrack?.frameCount ?? 1
+    let ms = 0
+    for (let i = 0; i < count && ms <= limit * 1000; i++) {
+      const { image } = await decoder.decode({ frameIndex: i })
+      ms += frameDurationMs(image)
+      image.close()
+    }
+    return ms / 1000
+  } finally {
+    decoder.close()
+  }
+}
+
 // Converts a GIF or animated WebP to a high-quality WebM so it can be treated as a normal video.
 export async function convertAnimationToVideo(file: File | Blob): Promise<Blob> {
   if (typeof VideoEncoder === 'undefined' || typeof ImageDecoder === 'undefined') {
@@ -73,17 +119,13 @@ export async function convertAnimationToVideo(file: File | Blob): Promise<Blob> 
     )
   }
 
-  const arrayBuffer = await file.arrayBuffer()
-  const decoder = new ImageDecoder({ data: arrayBuffer, type: file.type })
-  // `completed` can resolve before the track list is filled in, which would read as a single frame
-  await Promise.all([decoder.completed, decoder.tracks.ready])
+  const decoder = await openImageDecoder(file)
 
   const count = decoder.tracks.selectedTrack?.frameCount ?? 1
   const srcFrames: { frame: VideoFrame; durationMs: number }[] = []
   for (let i = 0; i < count; i++) {
     const result = await decoder.decode({ frameIndex: i })
-    const durationMs = (result.image.duration ?? 100_000) / 1000
-    srcFrames.push({ frame: result.image, durationMs })
+    srcFrames.push({ frame: result.image, durationMs: frameDurationMs(result.image) })
   }
 
   const totalMs = srcFrames.reduce((sum, f) => sum + f.durationMs, 0)
@@ -340,5 +382,56 @@ export async function transcodeVideo(
     return blob
   } finally {
     URL.revokeObjectURL(url)
+  }
+}
+
+/**
+ * Converts an uncropped GIF, animated WebP or WebM for batch upload, cutting anything past `maxSeconds`.
+ * Unlike transcodeVideo, frames are decoded directly rather than captured during playback, so this is
+ * faster and keeps working while the browser tab is in the background.
+ */
+export async function convertWholeAnimation(file: File, maxSeconds: number): Promise<Blob> {
+  if (typeof VideoEncoder === 'undefined') {
+    throw new Error('Video stickers require WebCodecs support. Please use Chrome 94+ or Edge 94+.')
+  }
+  const { input, track } = await openWebmTrack(await isAnimatedImage(file) ? await convertAnimationToVideo(file) : file)
+  try {
+    const { outW, outH } = outputDims(await track.getDisplayWidth(), await track.getDisplayHeight())
+    const canvas = document.createElement('canvas')
+    canvas.width = outW
+    canvas.height = outH
+    const ctx = canvas.getContext('2d')!
+
+    const keepAlpha = await track.canBeTransparent()
+    const sink = new CanvasSink(track, { width: outW, height: outH, fit: 'fill', alpha: keepAlpha, poolSize: 2 })
+    const start = await track.getFirstTimestamp()
+    const duration = Math.min(await track.computeDuration() - start, maxSeconds)
+
+    for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      const fps = INITIAL_FPS - attempt * 2
+      const frameCount = Math.max(1, Math.ceil(duration * fps - 1e-6))
+      const timestamps = Array.from({ length: frameCount }, (_, i) => start + i / fps)
+      const encoder = await createWebmEncoder(canvas, fps, Math.floor(INITIAL_BITRATE * Math.pow(0.75, attempt)), keepAlpha)
+      let blob: Blob
+      try {
+        let index = 0
+        for await (const frame of sink.canvasesAtTimestamps(timestamps)) {
+          // No frame for this moment: the canvas still holds the previous one
+          if (frame) {
+            ctx.clearRect(0, 0, outW, outH)
+            ctx.drawImage(frame.canvas, 0, 0)
+          }
+          await encoder.addFrame(index++)
+        }
+        blob = await encoder.finish()
+      } catch (e) {
+        await encoder.cancel()
+        throw e
+      }
+      if (blob.size <= VIDEO_SIZE_LIMIT) return blob
+    }
+    throw new Error('Too large: over 256 KB after conversion')
+  } finally {
+    input.dispose()
   }
 }
