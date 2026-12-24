@@ -397,7 +397,7 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
         {/* Preview */}
         <div className="flex justify-center">
           {stickerType === 'video' ? (
-            <video src={previewUrl} className="h-40 w-40 rounded-lg object-contain bg-black" autoPlay muted loop playsInline />
+            <video src={previewUrl} className="h-40 w-40 rounded-lg object-contain bg-muted" autoPlay muted loop playsInline />
           ) : (
             <img src={previewUrl} className="h-40 w-40 rounded-lg object-contain bg-muted" alt="preview" />
           )}

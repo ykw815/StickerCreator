@@ -83,3 +83,4 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Convert animated WebPs to video stickers instead of uploading the first frame
 - [x] Skip animated WebPs in batch upload
 - [x] Fix short GIFs sometimes converting to a single frame
+- [x] Keep transparency in video stickers (replaces webm-muxer with Mediabunny)

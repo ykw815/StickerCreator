@@ -1,4 +1,4 @@
-import { Muxer, ArrayBufferTarget } from 'webm-muxer'
+import { BufferTarget, CanvasSource, Output, Quality, WebMOutputFormat } from 'mediabunny'
 import type { CropParams } from '@/types'
 
 function roundToEven(n: number) {
@@ -18,8 +18,40 @@ function outputDims(cropW: number, cropH: number, maxPx = 512): { outW: number; 
   }
 }
 
-function toError(e: unknown): Error {
-  return e instanceof Error ? e : new Error(String(e))
+/**
+ * Encodes successive states of a canvas to VP9 WebM. With `keepAlpha`, transparency is stored as a second
+ * VP9 stream, which costs extra bytes, so only ask for it when the source has some.
+ */
+async function createWebmEncoder(canvas: HTMLCanvasElement, fps: number, bitrate: number, keepAlpha: boolean) {
+  const target = new BufferTarget()
+  const output = new Output({ format: new WebMOutputFormat(), target })
+  const source = new CanvasSource(canvas, {
+    codec: 'vp9',
+    fullCodecString: 'vp09.00.41.08',
+    quality: new Quality({ bitrate, bitrateMode: 'constant' }),
+    keyFrameInterval: 1,
+    alpha: keepAlpha ? 'keep' : 'discard',
+  })
+  output.addVideoTrack(source, { frameRate: fps })
+  await output.start()
+
+  // Whole milliseconds, rounded down, so rounding can't push a 3 s sticker over Telegram's limit
+  const frameDuration = Math.floor(1000 / fps) / 1000
+  return {
+    /** Captures the canvas at once; the promise settles when the encoder can take more frames. */
+    addFrame: (index: number) => source.add(index / fps, frameDuration),
+    finish: async () => {
+      await output.finalize()
+      return new Blob([target.buffer!], { type: 'video/webm' })
+    },
+    cancel: () => output.cancel(),
+  }
+}
+
+function hasTransparentPixel(ctx: CanvasRenderingContext2D): boolean {
+  const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height)
+  for (let i = 3; i < data.length; i += 4) if (data[i]! < 255) return true
+  return false
 }
 
 /** True for GIFs and for WebPs whose header has the animation flag set. */
@@ -65,28 +97,18 @@ export async function convertAnimationToVideo(file: File | Blob): Promise<Blob> 
   canvas.height = outH
   const ctx = canvas.getContext('2d')!
 
+  const drawFrame = (index: number) => {
+    // Frames can be transparent, so clear the previous one first
+    ctx.clearRect(0, 0, outW, outH)
+    ctx.drawImage(srcFrames[index]!.frame, 0, 0, outW, outH)
+  }
+  const isTransparent = srcFrames.some((_, i) => {
+    drawFrame(i)
+    return hasTransparentPixel(ctx)
+  })
+
   const FPS = 25
-  const target = new ArrayBufferTarget()
-  const muxer = new Muxer({
-    target,
-    video: { codec: 'V_VP9', width: outW, height: outH, frameRate: FPS },
-    firstTimestampBehavior: 'offset',
-  })
-
-  let encoderError: Error | null = null
-  const encoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (e) => { encoderError = toError(e) },
-  })
-
-  encoder.configure({
-    codec: 'vp09.00.41.08',
-    width: outW,
-    height: outH,
-    bitrate: 8_000_000,
-    bitrateMode: 'constant',
-    framerate: FPS,
-  })
+  const encoder = await createWebmEncoder(canvas, FPS, 8_000_000, isTransparent)
 
   // Build cumulative frame start times for lookup
   const frameCumTimes: number[] = []
@@ -97,31 +119,21 @@ export async function convertAnimationToVideo(file: File | Blob): Promise<Blob> 
   }
 
   const outputFrameCount = Math.max(1, Math.round((totalMs / 1000) * FPS))
-  for (let i = 0; i < outputFrameCount; i++) {
-    if (encoderError) throw encoderError
-    const sourceTimeMs = (i / FPS) * 1000
-    let frameIdx = srcFrames.length - 1
-    for (let j = 1; j < srcFrames.length; j++) {
-      if (frameCumTimes[j]! > sourceTimeMs) { frameIdx = j - 1; break }
-    }
-    // Frames can be transparent, so clear the previous one first
-    ctx.clearRect(0, 0, outW, outH)
-    ctx.drawImage(srcFrames[frameIdx]!.frame, 0, 0, outW, outH)
-    const vf = new VideoFrame(canvas, {
-      timestamp: Math.round(i * (1_000_000 / FPS)),
-      duration: Math.round(1_000_000 / FPS),
-    })
-    encoder.encode(vf, { keyFrame: i % FPS === 0 })
-    vf.close()
-  }
-
-  if (encoderError) throw encoderError
   try {
-    await encoder.flush()
-    muxer.finalize()
-    return new Blob([target.buffer], { type: 'video/webm' })
+    for (let i = 0; i < outputFrameCount; i++) {
+      const sourceTimeMs = (i / FPS) * 1000
+      let frameIdx = srcFrames.length - 1
+      for (let j = 1; j < srcFrames.length; j++) {
+        if (frameCumTimes[j]! > sourceTimeMs) { frameIdx = j - 1; break }
+      }
+      drawFrame(frameIdx)
+      await encoder.addFrame(i)
+    }
+    return await encoder.finish()
+  } catch (e) {
+    await encoder.cancel()
+    throw e
   } finally {
-    encoder.close()
     srcFrames.forEach(f => f.frame.close())
   }
 }
@@ -178,6 +190,22 @@ export async function convertWholeImage(file: File): Promise<Blob> {
   throw new Error('Too large: over 512 KB after conversion')
 }
 
+/** Whether the video's current frame was decoded with an alpha channel. */
+async function videoHasAlpha(video: HTMLVideoElement): Promise<boolean> {
+  // The browser can report a video as ready slightly before it has a frame to read, which throws
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      const frame = new VideoFrame(video)
+      const hasAlpha = frame.format?.includes('A') ?? false
+      frame.close()
+      return hasAlpha
+    } catch {
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+  }
+  return false
+}
+
 async function encodeFrames(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
@@ -199,27 +227,7 @@ async function encodeFrames(
     video.currentTime = trimStart
   })
 
-  const target = new ArrayBufferTarget()
-  const muxer = new Muxer({
-    target,
-    video: { codec: 'V_VP9', width: outW, height: outH, frameRate: fps },
-    firstTimestampBehavior: 'offset',
-  })
-
-  let encoderError: Error | null = null
-  const encoder = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-    error: (e) => { encoderError = toError(e) },
-  })
-
-  encoder.configure({
-    codec: 'vp09.00.41.08',
-    width: outW,
-    height: outH,
-    bitrate,
-    bitrateMode: 'constant',
-    framerate: fps,
-  })
+  const encoder = await createWebmEncoder(canvas, fps, bitrate, await videoHasAlpha(video))
 
   // Playing at `speed` rate means the source deadline is reached in trimDuration/speed real seconds.
   // Each output frame i maps to source time trimStart + (i/fps)*speed.
@@ -227,39 +235,34 @@ async function encodeFrames(
   const deadline = trimStart + trimDuration
   let frameCount = 0
 
-  await new Promise<void>((resolve, reject) => {
-    let rafId: number
-    function draw() {
-      if (encoderError) { cancelAnimationFrame(rafId); reject(encoderError); return }
-      if (video.currentTime >= deadline || video.ended) {
-        cancelAnimationFrame(rafId)
-        video.pause()
-        resolve()
-        return
-      }
-      const nextFrameTime = trimStart + (frameCount / fps) * speed
-      if (video.currentTime >= nextFrameTime) {
-        ctx.drawImage(video, crop.x, crop.y, srcW, srcH, 0, 0, outW, outH)
-        const frame = new VideoFrame(canvas, {
-          timestamp: Math.round(frameCount * (1_000_000 / fps)),
-          duration: Math.round(1_000_000 / fps),
-        })
-        encoder.encode(frame, { keyFrame: frameCount % fps === 0 })
-        frame.close()
-        frameCount++
-      }
-      rafId = requestAnimationFrame(draw)
-    }
-    video.play().then(() => { rafId = requestAnimationFrame(draw) }).catch(reject)
-  })
-
-  if (encoderError) throw encoderError
   try {
-    await encoder.flush()
-    muxer.finalize()
-    return new Blob([target.buffer], { type: 'video/webm' })
-  } finally {
-    encoder.close()
+    await new Promise<void>((resolve, reject) => {
+      let rafId: number
+      let failed = false
+      function draw() {
+        if (failed) return
+        if (video.currentTime >= deadline || video.ended) {
+          cancelAnimationFrame(rafId)
+          video.pause()
+          resolve()
+          return
+        }
+        const nextFrameTime = trimStart + (frameCount / fps) * speed
+        if (video.currentTime >= nextFrameTime) {
+          ctx.clearRect(0, 0, outW, outH)
+          ctx.drawImage(video, crop.x, crop.y, srcW, srcH, 0, 0, outW, outH)
+          // Not awaited: the video keeps playing, so waiting would skip frames
+          encoder.addFrame(frameCount).catch(e => { failed = true; video.pause(); reject(e) })
+          frameCount++
+        }
+        rafId = requestAnimationFrame(draw)
+      }
+      video.play().then(() => { rafId = requestAnimationFrame(draw) }).catch(reject)
+    })
+    return await encoder.finish()
+  } catch (e) {
+    await encoder.cancel()
+    throw e
   }
 }
 
