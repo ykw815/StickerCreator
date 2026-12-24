@@ -7,7 +7,7 @@ import { CropEditor } from './CropEditor'
 import { BatchUpload } from './BatchUpload'
 import { PackPicker, type PackTarget } from './PackPicker'
 import { getBotToken, getUserId, getBotUsername, setBotUsername, getPacks, addPack } from '@/lib/storage'
-import { transcodeStatic, transcodeVideo, convertGifToVideo, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
+import { transcodeStatic, transcodeVideo, convertAnimationToVideo, isAnimatedImage, VIDEO_SIZE_LIMIT, STATIC_SIZE_LIMIT, TRANSCODE_TOTAL_ATTEMPTS } from '@/lib/transcode'
 import { makeRecordingSeekable } from '@/lib/webmCues'
 import { addStickerToSet, getMe, getStickerSet, MAX_STICKERS_PER_SET } from '@/lib/telegram'
 import { createPackWithPlaceholder, movePlaceholderToLast, isPlaceholderEmoji } from '@/lib/placeholder'
@@ -71,15 +71,15 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   const handleFile = useCallback(async (f: File | Blob) => {
     setCropParams(null)
     setError('')
-    if (f.type === 'image/gif') {
+    if (await isAnimatedImage(f)) {
       setStep('converting')
       try {
-        const webm = await convertGifToVideo(f)
+        const webm = await convertAnimationToVideo(f)
         setStickerType('video')
         setSourceFile(webm)
         setStep('edit')
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'GIF conversion failed')
+        setError(e instanceof Error ? e.message : 'Animation conversion failed')
         setStep('source')
       }
       return
@@ -106,12 +106,13 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   }, [step, handleFile])
 
   /** One file goes to the crop editor; several static images go to batch upload. */
-  function handleFiles(files: File[]) {
+  async function handleFiles(files: File[]) {
     if (files.length === 0) return
     if (files.length === 1) { void handleFile(files[0]!); return }
-    const images = files.filter(f => BATCH_TYPES.includes(f.type))
+    const animated = await Promise.all(files.map(isAnimatedImage))
+    const images = files.filter((f, i) => BATCH_TYPES.includes(f.type) && !animated[i])
     if (images.length === 0) {
-      setError('Batch upload only takes JPG, PNG and WebP images. Add GIFs and videos one at a time.')
+      setError('Batch upload only takes still JPG, PNG and WebP images. Add animations and videos one at a time.')
       return
     }
     setError('')
@@ -123,13 +124,13 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
   function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? [])
     e.target.value = '' // so choosing the same files again still fires a change event
-    handleFiles(files)
+    void handleFiles(files)
   }
 
   function handleDrop(e: React.DragEvent) {
     e.preventDefault()
     setIsDragOver(false)
-    handleFiles(Array.from(e.dataTransfer.files))
+    void handleFiles(Array.from(e.dataTransfer.files))
   }
 
   async function handleScreenCapture() {
@@ -358,12 +359,12 @@ export function CreateStickerTab({ onPublishSuccess, onGoToSettings }: Props) {
     )
   }
 
-  /* ── Converting GIF ── */
+  /* ── Converting animation ── */
   if (step === 'converting') {
     return (
       <div className="flex flex-col items-center gap-4 py-12">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">Converting GIF…</p>
+        <p className="text-sm text-muted-foreground">Converting animation…</p>
       </div>
     )
   }

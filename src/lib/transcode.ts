@@ -22,31 +22,43 @@ function toError(e: unknown): Error {
   return e instanceof Error ? e : new Error(String(e))
 }
 
-// Converts a GIF to a high-quality WebM so it can be treated as a normal video.
-export async function convertGifToVideo(file: File | Blob): Promise<Blob> {
-  if (typeof VideoEncoder === 'undefined') {
+/** True for GIFs and for WebPs whose header has the animation flag set. */
+export async function isAnimatedImage(file: File | Blob): Promise<boolean> {
+  if (file.type === 'image/gif') return true
+  if (file.type !== 'image/webp') return false
+  // "RIFF" <size> "WEBP" "VP8X" <chunk size> <flags>; only the VP8X format can be animated
+  const header = new Uint8Array(await file.slice(0, 21).arrayBuffer())
+  if (header.length < 21) return false
+  const ANIMATION_FLAG = 0x02
+  return String.fromCharCode(...header.subarray(8, 16)) === 'WEBPVP8X' && (header[20]! & ANIMATION_FLAG) !== 0
+}
+
+// Converts a GIF or animated WebP to a high-quality WebM so it can be treated as a normal video.
+export async function convertAnimationToVideo(file: File | Blob): Promise<Blob> {
+  if (typeof VideoEncoder === 'undefined' || typeof ImageDecoder === 'undefined') {
     throw new Error(
       'Video sticker encoding requires WebCodecs support. Please use Chrome 94+ or Edge 94+.',
     )
   }
 
   const arrayBuffer = await file.arrayBuffer()
-  const decoder = new ImageDecoder({ data: arrayBuffer, type: 'image/gif' })
-  await decoder.completed
+  const decoder = new ImageDecoder({ data: arrayBuffer, type: file.type })
+  // `completed` can resolve before the track list is filled in, which would read as a single frame
+  await Promise.all([decoder.completed, decoder.tracks.ready])
 
   const count = decoder.tracks.selectedTrack?.frameCount ?? 1
-  const gifFrames: { frame: VideoFrame; durationMs: number }[] = []
+  const srcFrames: { frame: VideoFrame; durationMs: number }[] = []
   for (let i = 0; i < count; i++) {
     const result = await decoder.decode({ frameIndex: i })
     const durationMs = (result.image.duration ?? 100_000) / 1000
-    gifFrames.push({ frame: result.image, durationMs })
+    srcFrames.push({ frame: result.image, durationMs })
   }
 
-  const totalMs = gifFrames.reduce((sum, f) => sum + f.durationMs, 0)
-  const firstFrame = gifFrames[0]!.frame
-  const gifW = roundToEven(firstFrame.codedWidth || firstFrame.displayWidth)
-  const gifH = roundToEven(firstFrame.codedHeight || firstFrame.displayHeight)
-  const { outW, outH } = outputDims(gifW, gifH, 512)
+  const totalMs = srcFrames.reduce((sum, f) => sum + f.durationMs, 0)
+  const firstFrame = srcFrames[0]!.frame
+  const srcW = roundToEven(firstFrame.codedWidth || firstFrame.displayWidth)
+  const srcH = roundToEven(firstFrame.codedHeight || firstFrame.displayHeight)
+  const { outW, outH } = outputDims(srcW, srcH, 512)
 
   const canvas = document.createElement('canvas')
   canvas.width = outW
@@ -79,7 +91,7 @@ export async function convertGifToVideo(file: File | Blob): Promise<Blob> {
   // Build cumulative frame start times for lookup
   const frameCumTimes: number[] = []
   let cum = 0
-  for (const { durationMs } of gifFrames) {
+  for (const { durationMs } of srcFrames) {
     frameCumTimes.push(cum)
     cum += durationMs
   }
@@ -88,11 +100,13 @@ export async function convertGifToVideo(file: File | Blob): Promise<Blob> {
   for (let i = 0; i < outputFrameCount; i++) {
     if (encoderError) throw encoderError
     const sourceTimeMs = (i / FPS) * 1000
-    let frameIdx = gifFrames.length - 1
-    for (let j = 1; j < gifFrames.length; j++) {
+    let frameIdx = srcFrames.length - 1
+    for (let j = 1; j < srcFrames.length; j++) {
       if (frameCumTimes[j]! > sourceTimeMs) { frameIdx = j - 1; break }
     }
-    ctx.drawImage(gifFrames[frameIdx]!.frame, 0, 0, outW, outH)
+    // Frames can be transparent, so clear the previous one first
+    ctx.clearRect(0, 0, outW, outH)
+    ctx.drawImage(srcFrames[frameIdx]!.frame, 0, 0, outW, outH)
     const vf = new VideoFrame(canvas, {
       timestamp: Math.round(i * (1_000_000 / FPS)),
       duration: Math.round(1_000_000 / FPS),
@@ -108,7 +122,7 @@ export async function convertGifToVideo(file: File | Blob): Promise<Blob> {
     return new Blob([target.buffer], { type: 'video/webm' })
   } finally {
     encoder.close()
-    gifFrames.forEach(f => f.frame.close())
+    srcFrames.forEach(f => f.frame.close())
   }
 }
 

@@ -78,3 +78,8 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 
 ## Phase 13 — Favicon
 - [x] Add an SVG favicon
+
+## Phase 14 — Animated WebP
+- [x] Convert animated WebPs to video stickers instead of uploading the first frame
+- [x] Skip animated WebPs in batch upload
+- [x] Fix short GIFs sometimes converting to a single frame

@@ -136,7 +136,7 @@ export function BatchUpload({ files, skippedCount, token, userId, onBack, onDone
       {skippedCount > 0 && (
         <p className="flex items-start gap-2 text-sm text-amber-600">
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          {skippedCount} {skippedCount === 1 ? 'file was' : 'files were'} skipped. Batch upload only takes JPG, PNG and WebP images; add GIFs and videos one at a time.
+          {skippedCount} {skippedCount === 1 ? 'file was' : 'files were'} skipped. Batch upload only takes still JPG, PNG and WebP images; add animations and videos one at a time.
         </p>
       )}
 
