@@ -84,3 +84,4 @@ Implementation progress for StickerStudio. Update checkboxes as each task is com
 - [x] Skip animated WebPs in batch upload
 - [x] Fix short GIFs sometimes converting to a single frame
 - [x] Keep transparency in video stickers (replaces webm-muxer with Mediabunny)
+- [x] Keep the clip's length and speed when the browser is slow during transcoding

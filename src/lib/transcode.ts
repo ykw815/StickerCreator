@@ -233,30 +233,43 @@ async function encodeFrames(
   // Each output frame i maps to source time trimStart + (i/fps)*speed.
   video.playbackRate = speed
   const deadline = trimStart + trimDuration
-  let frameCount = 0
+  // Frames are numbered by the video's clock, so a slow browser skips some instead of shortening the clip.
+  let lastFrame = 0
 
   try {
     await new Promise<void>((resolve, reject) => {
       let rafId: number
       let failed = false
+      const frameAt = (sourceTime: number) => (sourceTime - trimStart) / speed * fps
+      function drawVideo() {
+        ctx.clearRect(0, 0, outW, outH)
+        ctx.drawImage(video, crop.x, crop.y, srcW, srcH, 0, 0, outW, outH)
+      }
+      function addFrame(index: number) {
+        lastFrame = index
+        // Not awaited: the video keeps playing, so waiting would skip frames
+        encoder.addFrame(index).catch(e => { failed = true; video.pause(); reject(e) })
+      }
       function draw() {
         if (failed) return
         if (video.currentTime >= deadline || video.ended) {
           cancelAnimationFrame(rafId)
           video.pause()
+          // If the last frames were skipped, repeat the final image so the clip keeps its full length
+          const finalFrame = Math.ceil(frameAt(Math.min(video.currentTime, deadline)) - 1e-6) - 1
+          if (finalFrame > lastFrame) addFrame(finalFrame)
           resolve()
           return
         }
-        const nextFrameTime = trimStart + (frameCount / fps) * speed
-        if (video.currentTime >= nextFrameTime) {
-          ctx.clearRect(0, 0, outW, outH)
-          ctx.drawImage(video, crop.x, crop.y, srcW, srcH, 0, 0, outW, outH)
-          // Not awaited: the video keeps playing, so waiting would skip frames
-          encoder.addFrame(frameCount).catch(e => { failed = true; video.pause(); reject(e) })
-          frameCount++
+        const frame = Math.floor(frameAt(video.currentTime))
+        if (frame > lastFrame) {
+          drawVideo()
+          addFrame(frame)
         }
         rafId = requestAnimationFrame(draw)
       }
+      drawVideo()
+      addFrame(0)
       video.play().then(() => { rafId = requestAnimationFrame(draw) }).catch(reject)
     })
     return await encoder.finish()
